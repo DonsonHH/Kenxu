@@ -4,7 +4,7 @@
 
 管理员集中维护线路、分配账号与权限；用户登录后领取自己的配置，查看用量和连接状态。Kenxu 使用 Node.js 与 SQLite，当前部署运行在 Jetson 上，通过 Cloudflare Tunnel 提供 HTTPS 访问，管理后台经私有 SSH 转发访问。
 
-**v1.10.0** · [本版变更与验证](docs/review-portal-v1.10.0.md) · [使用指南](docs/user-guide.md) · [部署与维护](docs/operations.md) · [交互契约](CONTEXT.md#交互组件契约2026-10-23) · [问题反馈](https://github.com/DonsonHH/Kenxu/issues)
+**v1.10.1** · [本版变更与验证](docs/review-portal-v1.10.0.md) · [使用指南](docs/user-guide.md) · [部署与维护](docs/operations.md) · [交互契约](CONTEXT.md#交互组件契约2026-10-23) · [问题反馈](https://github.com/DonsonHH/Kenxu/issues)
 
 ## 界面预览
 
@@ -158,6 +158,8 @@ Windows 上同时使用 Cockpit 账号代理与 Clash 时，可按个人方案�
 该指南使用当前 Donson 部署的组名，其他部署可以自行替换。导入协议和输出格式已通过自动检查；应用能否在具体手机上打开与完整连接，仍受系统、浏览器和客户端版本影响，页面同时提供复制链接的手动步骤。
 
 ## AI 状态
+
+1.10.1 修复了 OpenAI 状态摘要偶发超时后要等下一轮采集才能恢复的问题。仅在网络超时、连接重置或断开时追加一次最多 4 秒的读取。已报告的服务异常仍按官方状态显示。两次都失败时保留历史并标记未知。
 
 工作台的“AI 状态”集中展示服务当前状态、功能项与官方事件；自己的连接检测独立位于“节点状态”。来源为 [OpenAI](https://status.openai.com/)（含所给 [RSS](https://status.openai.com/feed.rss)）、[Claude](https://status.claude.com/)（含 [RSS](https://status.claude.com/history.rss)）、[AI Studio／Gemini API](https://aistudio.google.com/status) 和 [Grok／xAI](https://status.x.ai/)（[官方文档注明的 RSS](https://docs.x.ai/developers/debugging)）。Gemini 不以 Workspace 或 Vertex 的状态替代，也不声称覆盖所有个人 Gemini 应用场景。
 

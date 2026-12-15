@@ -84,8 +84,8 @@ export function createAIStatus(store,{fetcher=fetch,now=Date.now,proxyUrl=proces
  CREATE INDEX IF NOT EXISTS ai_status_sample_time ON ai_status_samples(at);
  CREATE TABLE IF NOT EXISTS ai_status_incidents(provider TEXT NOT NULL,id TEXT NOT NULL,updated_at INTEGER NOT NULL,active INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(provider,id));`);
  function prune(){db.prepare('DELETE FROM ai_status_samples WHERE at<?').run(now()-KEEP);db.prepare('DELETE FROM ai_status_incidents WHERE updated_at<? AND active=0').run(now()-KEEP);}
- async function request(url,options={}){
-  const init={...options,...(dispatcher?{dispatcher}:{}),headers:{Accept:'application/json, application/rss+xml, text/html;q=0.8','User-Agent':'Kenxu-Official-Status/1',...options.headers},redirect:'error',credentials:'omit',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])};
+ async function request(url,options={},timeoutMs=8000){
+  const init={...options,...(dispatcher?{dispatcher}:{}),headers:{Accept:'application/json, application/rss+xml, text/html;q=0.8','User-Agent':'Kenxu-Official-Status/1',...options.headers},redirect:'error',credentials:'omit',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(timeoutMs)])};
   let response;
   try{response=await fetcher(url,init);}
   catch(error){
@@ -102,9 +102,16 @@ export function createAIStatus(store,{fetcher=fetch,now=Date.now,proxyUrl=proces
   try{raw=await request(base+'api/v2/summary.json');}
   catch(error){
    const unavailable=error.httpStatus===405||error.httpStatus>=500||error.name==='TimeoutError'||error instanceof TypeError;
-   if(provider.id!=='claude'||!unavailable||controller.signal.aborted)throw error;
-   base='https://'+CLAUDE_PAGE+'.statuspage.io/';
-   raw=await request(base+'api/v2/summary.json');
+   if(controller.signal.aborted)throw error;
+   const transient=error.name==='TimeoutError'||['ECONNRESET','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(error.cause?.code);
+   if(provider.id==='openai'&&transient){
+    // Retry just this public GET. HTTP rejections and malformed bodies
+    // remain failures. The first request may have exhausted its signal.
+    raw=await request(base+'api/v2/summary.json',{},4000);
+   }else if(provider.id==='claude'&&unavailable){
+    base='https://'+CLAUDE_PAGE+'.statuspage.io/';
+    raw=await request(base+'api/v2/summary.json');
+   }else throw error;
   }
   const summary=JSON.parse(raw);
   const mirrored=base!==provider.url;

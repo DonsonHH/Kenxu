@@ -256,3 +256,31 @@ test('Grok retries a connection reset only once without extending the deadline o
   }
  }finally{await monitor.stop();store.close();await rm(dir,{recursive:true,force:true});}
 });
+
+test('OpenAI summary retries a transient network failure once and keeps real incidents visible',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'openai-summary-retry-')),store=openStore(dir);
+ let clock=Date.UTC(2026,11,15),attempts=0,mode='timeout',first;
+ const fetcher=async(url,opts)=>{
+  if(url!=='https://status.openai.com/api/v2/summary.json')return new Response('',{status:503});
+  attempts++;
+  if(mode==='limited')return new Response('',{status:429});
+  if(mode==='invalid')return response({status:{indicator:'none'},components:[],incidents:null});
+  if(attempts===1)first=opts.signal;
+  if(mode==='reset'&&attempts===1)throw new TypeError('reset',{cause:{code:'ECONNRESET'}});
+  if(attempts===1||mode==='down')throw new DOMException('Timed out','TimeoutError');
+  assert.notEqual(opts.signal,first);
+  assert.equal(opts.signal.aborted,false);
+  return response({status:{indicator:'minor'},components:[],incidents:[{id:'ongoing',name:'Delayed responses',created_at:new Date(clock).toISOString(),status:'monitoring'}]});
+ };
+ const monitor=createAIStatus(store,{fetcher,now:()=>clock});
+ try{
+  for(mode of ['timeout','reset','down','limited','invalid']){
+   attempts=0;clock+=300001;
+   const p=(await monitor.refresh()).providers.find(p=>p.id==='openai');
+   assert.equal(attempts,['limited','invalid'].includes(mode)?1:2,mode);
+   assert.equal(p.status,['timeout','reset'].includes(mode)?'degraded':'unknown',mode);
+   assert.equal(p.incidents[0].id,'ongoing');
+   assert.equal(p.stale,!p.available);
+  }
+ }finally{await monitor.stop();store.close();await rm(dir,{recursive:true,force:true});}
+});
