@@ -83,3 +83,75 @@ test('residential IPv6 is distinguished from UK forwarding across route metadata
   assert.deepEqual(store.meter.usage(user).total,{up:6,down:600});assert.equal(store.config(store.getUser(user)),exportBefore);assert.deepEqual(store.meter.desired(agent),desired);
  }finally{store.close();await rm(dir,{recursive:true,force:true});}
 });
+
+test('dashboard and admin use a single Shanghai day and month across a midnight rollover',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'meter-midnight-')),store=openStore(dir),clock=Date.now;
+ try{
+  const boundary=Date.UTC(2026,11,31,16);
+  Date.now=()=>boundary-3000;
+  store.importSource('proxies: [{name: East, type: vless, server: east.example, port: 443}]');
+  const route=store.inventory()[0],meter=store.meter.register(route.id,route.name);
+  const id=await store.createUser('month_test','fixture-rollover-password',[route.id]);
+  await store.setPassword(id,'fixture-rollover-password');
+  const add=store.db.prepare('INSERT INTO usage_events(user_id,node_id,at,up,down) VALUES(?,?,?,?,?)');
+  add.run(id,meter.id,boundary-1,2,12);
+  add.run(id,meter.id,boundary,4,40);
+  store.meter.rollup();
+  const crossMidnight=()=>{let before=true;Date.now=()=>{if(before){before=false;return boundary-1;}return boundary+1;};};
+  for(const read of [()=>store.meter.usage(id),()=>store.meter.users()[0]]){
+   crossMidnight();
+   const data=read();
+   assert.equal(data.period.label,'2026-12');
+   assert.equal(data.daily.at(-1).date,'2026-12-31');
+   assert.equal(data.daily.at(-1).down,12);
+   assert.equal(data.month.down,12);assert.equal(data.routes[0].month.down,12);
+  }
+  crossMidnight();
+  const view=store.meter.nodeUsage(meter.id);
+  assert.equal(view.totals.month.down,12);
+  assert.equal(view.daily.at(-1).down,12);assert.equal(view.users[0].totals.month.down,12);
+  assert.equal(store.meter.usage(id).month.down,40);
+ }finally{Date.now=clock;store.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('source visibility and enrollment are respected in user route summaries without changing totals',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'meter-visibility-')),store=openStore(dir);
+ try{
+  const config=hidden=>YAML.stringify({proxies:[{name:'Managed',type:'vless',server:'test.example',port:443,'kenxu-user-hidden':hidden}]});
+  store.importSource(config(true));
+  const route=store.inventory()[0],meter=store.meter.register(route.id,route.name);
+  const id=await store.createUser('history_test','fixture-history-password',[route.id]);
+  await store.setPassword(id,'fixture-history-password');
+  const agent=store.meter.authenticate(meter.token),desired=store.meter.desired(agent);
+  store.meter.report(agent,{seq:1,epoch:'history',at:Date.now(),revision:desired.revision,counters:[{email:desired.clients[0].email,up:4,down:20}]});
+  const read=()=>store.meter.usage(id,new Map(),{includeHidden:false});
+  assert.equal(read().routes.length,0);
+  assert.deepEqual(read().month,{up:4,down:20});
+  assert.equal(store.meter.users()[0].routes.length,1);
+  store.importSource(config(false));
+  assert.ok(read().routes[0].assigned);
+  store.db.prepare('DELETE FROM meter_allowlist WHERE node_id=? AND user_id=?').run(meter.id,id);
+  assert.equal(read().routes[0].assigned,false);
+  assert.deepEqual(read().total,{up:4,down:20});
+ }finally{store.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('late epoch bills its bytes once without rewinding healthy collector status or revision',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'meter-late-')),store=openStore(dir);
+ try{
+  store.importSource('proxies: [{name: Route, type: vless, server: route.example, port: 443}]');
+  const route=store.inventory()[0],meter=store.meter.register(route.id,route.name);
+  const id=await store.createUser('lag_test','fixture-lag-password',[route.id]);
+  await store.setPassword(id,'fixture-lag-password');
+  const node=store.meter.authenticate(meter.token),desired=store.meter.desired(node),at=Date.now();
+  const sample={epoch:'current',seq:1,revision:desired.revision,at,counters:[{email:desired.clients[0].email,up:12,down:54}]};
+  store.meter.report(node,sample);
+  const older={...sample,epoch:'previous',at:at-120000,revision:'a'.repeat(64)};
+  store.meter.report(node,older);
+  assert.equal(store.meter.report(node,older).duplicate,true);
+  const view=store.meter.usage(id);
+  assert.deepEqual(view.total,{up:24,down:108});
+  assert.equal(view.routes[0].lastSeen,at);
+  assert.ok(view.routes[0].online&&view.routes[0].synced);
+ }finally{store.close();await rm(dir,{recursive:true,force:true});}
+});

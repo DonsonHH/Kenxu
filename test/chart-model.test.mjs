@@ -22,3 +22,15 @@ test('monthly chart reconciles hidden history and the long tail without exposing
  assert.equal(hasUsage({routes:[],total:{up:0,down:0}}),false);
  assert.equal(hasUsage({routes,total:{up:0,down:0}}),true);
 });
+
+test('collection status counts currently assigned routes only',async()=>{
+ const {collectionStatus}=await import('../public/chart-model.js');
+ const good={assigned:true,online:true,synced:true},waiting={...good,synced:false},past={...good,assigned:false};
+ const status=(...routes)=>collectionStatus({enabled:true,routes});
+ assert.equal(status(),'尚未接入计量');
+ assert.equal(status(past),'仅保留历史');
+ assert.equal(status(past,waiting),'等待同步或采集');
+ assert.equal(status(good,waiting),'1 / 2 条采集正常');
+ assert.equal(status(past,good),'采集正常');
+ assert.equal(collectionStatus({enabled:false,routes:[good]}),'已停用 · 保留历史');
+});

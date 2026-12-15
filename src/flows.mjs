@@ -89,7 +89,12 @@ export function createFlows(store){
  function heartbeat(agent,body){identity(body);if(!['all-managed','selected'].includes(body.scope)||!Array.isArray(body.users)||body.users.length>500||!body.users.every(v=>typeof v==='string'&&v.length<=150&&owner(agent,v))||body.backlog!==undefined&&(!Number.isSafeInteger(body.backlog)||body.backlog<0))bad();
   const users=JSON.stringify([...new Set(body.users)].sort()),old=db.prepare('SELECT * FROM flow_agents WHERE agent_id=?').get(agent.id),since=old&&old.epoch===body.epoch&&old.last_seen>Date.now()-90000&&old.scope===body.scope&&old.users===users?old.since:Math.min(Date.now(),body.at);
   const fault=db.prepare('SELECT 1 FROM flow_delivery_faults WHERE agent_id=? AND epoch=?').get(agent.id,body.epoch);
-  db.prepare('INSERT OR REPLACE INTO flow_agents VALUES(?,?,?,?,?,?,?)').run(agent.id,body.epoch,body.scope,users,since,Math.min(Date.now(),body.at),Math.max(body.backlog||0,fault?1:0));return {ok:true};
+  // Out-of-order heartbeats must not overwrite a more recent queue state.
+  db.prepare(`INSERT INTO flow_agents VALUES(?,?,?,?,?,?,?)
+   ON CONFLICT(agent_id) DO UPDATE SET epoch=excluded.epoch,scope=excluded.scope,users=excluded.users,
+    since=excluded.since,last_seen=excluded.last_seen,backlog=excluded.backlog
+   WHERE excluded.last_seen>=flow_agents.last_seen`).run(agent.id,body.epoch,body.scope,users,since,Math.min(Date.now(),body.at),Math.max(body.backlog||0,fault?1:0));
+  return {ok:true};
  }
  function summary(userId,{hours='24',source='',target=''}={}){
   const duration=Number(hours);if(![24,168,720].includes(duration)||typeof source!=='string'||source&&!isIP(source)||typeof target!=='string'||target.length>253||/[\x00-\x1f]/.test(target))throw Object.assign(Error('请选择 1、7 或 30 天，并填写有效的来源 IP 或网站筛选条件'),{statusCode:400});

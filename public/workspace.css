@@ -1028,7 +1028,6 @@ body[data-input=keyboard] :is(.nav-button,button,.button,.icon,input,select,.log
 #reset-date { display:inline; }
 .stats .node-summary { display:flex; flex-direction:column; justify-content:flex-start; align-items:flex-start; }
 .stats .node-summary>span:not(.availability-bars) { margin:0; }
-#dashboard-nodes-note { display:none; }
 .subscription-input { border:1px solid var(--border-strong); border-radius:11px; background:var(--paper); }
 .subscription-input:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent); }
 #subscription { border:0; background:transparent; box-shadow:none; }

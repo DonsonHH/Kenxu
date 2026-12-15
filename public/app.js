@@ -10,7 +10,7 @@ import {bindForm} from '/form-ui.js';
 import {createButtonFeedback} from './button-feedback.js';
 import {openDialog,closeDialog,resetDialogMotion,retainListFocus} from './overlay-ui.js';
 import {enhanceChoices} from './choice-ui.js';
-import {activeUsageDays,hasUsage,formatUsageBytes as bytes} from './chart-model.js';
+import {activeUsageDays,hasUsage,collectionStatus,formatUsageBytes as bytes} from './chart-model.js';
 import {createAIStatusUI} from './ai-status-ui.js';
 import {enhancePasswords} from './password-ui.js';
 import {createAnnouncementsUI} from './announcements-ui.js';
@@ -151,7 +151,8 @@ function resetUsage(){
  rendered.clear();
  for(const selector of ['#password-form','#user-form','#reset-form','#import-form'])resetForm($(selector));
  guideUI.reset();
- for(const id of ['range-up','range-down','range-average','usage-today','usage-month','usage-total','plan-used','plan-percent','plan-quota','account-allowance','account-subscription-interval','period-label','reset-date','admin-month-up','admin-month-down','admin-today','admin-total','fresh-routes'])$('#'+id).textContent='—';
+ for(const id of ['range-up','range-down','range-average','today-caption','usage-week','usage-week-note','total-caption','usage-today','usage-month','usage-total','plan-used','plan-percent','plan-quota','account-allowance','account-subscription-interval','period-label','reset-date','admin-month-total','admin-month-up','admin-month-down','admin-today','admin-total','fresh-routes'])$('#'+id).textContent='—';
+ $('#volume-split').removeAttribute('style');
  $('#plan-progress').removeAttribute('aria-valuetext');
  $('#allowance-note').textContent='';
  $('#history-section').hidden=true;
@@ -248,8 +249,8 @@ function renderTraffic(){
  const restore=retainListFocus($('#admin-usage-list'));
  $('#admin-usage-list').replaceChildren(...users.map(u=>{const row=node('div',undefined,'user-row'),info=node('div',undefined,'person-info');
  info.dataset.initial=Array.from(u.username)[0].toUpperCase();
- info.append(node('strong',u.username),node('small',!u.enabled?'已停用 · 保留历史':u.routes.length?u.routes.some(r=>r.online&&r.synced)?'采集正常':'等待同步或采集':'尚未接入计量'));
- const values=node('div',undefined,'usage-line');for(const [label,value]of [['今天',u.today],['本月',u.month],['累计',u.total]]){const item=node('span',label);item.append(node('b',u.routes.length?total(value):'—'));values.append(item);}const actions=node('div',undefined,'actions');actions.append(adminUI.userUsageButton(u.id));row.append(info,values,actions);return row;}));
+ info.append(node('strong',u.username),node('small',collectionStatus(u)));
+ const values=node('div',undefined,'usage-line');for(const [label,value]of [['今天',u.today],['本月',u.month],['累计',u.total]]){const item=node('span',label);item.append(node('b',hasUsage(u)?total(value):'—'));values.append(item);}const actions=node('div',undefined,'actions');actions.append(adminUI.userUsageButton(u.id));row.append(info,values,actions);return row;}));
  if(!users.length)$('#admin-usage-list').append(node('p','暂无匹配的用量记录。','muted'));
  restore();
 }
@@ -262,10 +263,17 @@ function renderUsage(data){
  $('#page-sync').textContent='更新于 '+new Date().toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
  if(me.role==='admin'){
   adminUsage=data;
-  if(changed('admin-traffic',data.users.map(u=>[u.id,u.username,u.enabled,u.today,u.month,u.total,u.routes.length,u.routes.some(r=>r.online&&r.synced)])))renderTraffic();
+  if(changed('admin-traffic',data.users.map(u=>[u.id,u.username,u.enabled,u.today,u.month,u.total,u.routes.length,collectionStatus(u)])))renderTraffic();
   $('#admin-usage-sync').textContent='每 '+realm.policy.uiRefreshSeconds+' 秒刷新';$('#admin-sync').textContent='每 '+realm.policy.uiRefreshSeconds+' 秒刷新';
   const sum=field=>data.users.reduce((r,u)=>({up:r.up+u[field].up,down:r.down+u[field].down}),{up:0,down:0});
-  const month=sum('month');$('#admin-month-up').textContent=bytes(month.up);$('#admin-month-down').textContent=bytes(month.down);$('#admin-today').textContent=total(sum('today'));$('#admin-total').textContent=total(sum('total'));
+  const month=sum('month'),measured=data.users.some(hasUsage),monthlyBytes=month.up+month.down;
+  $('#admin-month-total').textContent=measured?total(month):'—';
+  $('#admin-month-up').textContent=measured?bytes(month.up):'—';
+  $('#admin-month-down').textContent=measured?bytes(month.down):'—';
+  if(monthlyBytes)$('#volume-split').style.setProperty('--upload',100*month.up/monthlyBytes+'%');
+  else $('#volume-split').removeAttribute('style');
+  $('#admin-today').textContent=measured?total(sum('today')):'—';
+  $('#admin-total').textContent=measured?total(sum('total')):'—';
   const activeNodes=data.nodes.filter(n=>n.enabled&&!n.direct_delivery);
   const freshAfter=Date.now()-90000;
   const overdue=activeNodes.filter(n=>!n.last_seen||n.last_seen<=freshAfter).length;
@@ -288,13 +296,23 @@ function renderUsage(data){
   }
   adminUI.onUsage();
  }else{
-  const normal=lastHealth?.nodes.filter(n=>n.status==='normal').length;$('#nodes-normal').textContent=normal??'—';$('#nodes-failed').textContent=lastHealth?.nodes.filter(n=>n.status==='failed').length??'—';$('#dashboard-nodes').textContent=normal===undefined?'—':normal+' / '+me.nodes.length;$('#dashboard-nodes-note').textContent=normal===undefined?'等待检测结果':'正常 / 已分配';
+  const normal=lastHealth?.nodes.filter(n=>n.status==='normal').length;$('#nodes-normal').textContent=normal??'—';$('#nodes-failed').textContent=lastHealth?.nodes.filter(n=>n.status==='failed').length??'—';$('#dashboard-nodes').textContent=normal===undefined?'—':normal+' / '+me.nodes.length;
   const availability=me.nodes.map(n=>lastHealth?.nodes.find(h=>h.id===n.id)?.status||'pending');
+  const awaiting=availability.filter(state=>state!=='normal'&&state!=='failed').length;
+  const failed=availability.filter(state=>state==='failed').length;
+  $('.node-summary').dataset.severity=failed?'error':!me.nodes.length||awaiting?'pending':'normal';
+  $('#dashboard-nodes-note').textContent=!me.nodes.length?'尚未分配':!lastHealth?'等待检测':failed?failed+' 条异常':awaiting?awaiting+' 条待确认':'全部正常';
   if(changed('availability',availability)){
    $('.availability-bars').replaceChildren(...availability.map(status=>node('i',undefined,status)));
   }
   const connected=hasUsage(data),used=data.month.up+data.month.down,quota=data.allowance?.bytes||DISPLAY_ALLOWANCE_BYTES;
   for(const [id,value]of [['usage-today',data.today],['usage-month',data.month],['usage-total',data.total]])$('#'+id).textContent=connected?total(value):'—';
+  const week=data.daily.slice(-7),active=activeUsageDays(week).length;
+  $('#usage-week').textContent=connected?bytes(week.reduce((sum,day)=>sum+day.up+day.down,0)):'—';
+  $('#usage-week-note').textContent=connected?active+' 天有用量':'—';
+  $('#today-caption').textContent=connected?'下载 '+bytes(data.today.down):'—';
+  $('#total-caption').textContent=connected?'上传 '+bytes(data.total.up):'—';
+  for(const id of ['usage-today','usage-total'])$('#'+id).toggleAttribute('data-long',$('#'+id).textContent.length>=9);
   $('#plan-used').textContent=connected?bytes(used):'—';$('#plan-percent').textContent=connected?(used/quota*100).toFixed(1)+'%':'未接入计量';$('#plan-progress').value=connected?Math.min(100,used/quota*100):0;
   $('#plan-quota').textContent='/ '+bytes(quota);
   $('#plan-progress').setAttribute('aria-valuetext',connected?(used/quota*100).toFixed(1)+'%，仅展示、不限制使用':'尚未接入计量');
@@ -361,6 +379,7 @@ function show(view){
  const authenticated=!!me&&!me.mustChange;document.body.classList.toggle('guest',!authenticated);$('#workspace-nav').hidden=!authenticated;
  workspace.sync(authenticated,me);
  for(const id of ['page-heading','menu-toggle','refresh','header-password'])$('#'+id).hidden=!authenticated;
+ $('.plan-link').hidden=view!=='user-view';
  $('#admin-quick').hidden=view!=='admin-view'||currentPanel!=='dashboard';
  $('#announcement-open').hidden=!authenticated||view!=='user-view'||!me?.announcements?.length;
  if(changed)window.scrollTo({top:0,behavior:'instant'});

@@ -23,6 +23,7 @@ export function createMeter(store){
  for(const [name,type]of [['agent_id','TEXT'],['outbound_tag','TEXT'],['client_template','TEXT'],['direct_delivery','INTEGER NOT NULL DEFAULT 0'],['user_hidden','INTEGER NOT NULL DEFAULT 0']])if(!db.prepare('PRAGMA table_info(meter_nodes)').all().some(c=>c.name===name))db.exec(`ALTER TABLE meter_nodes ADD COLUMN ${name} ${type}`);
  db.exec('UPDATE meter_nodes SET agent_id=id WHERE agent_id IS NULL; CREATE INDEX IF NOT EXISTS meter_agent ON meter_nodes(agent_id);');
  const rollup=createUsageRollup(db);
+ const currentNames=()=>new Map(store.inventory().map(n=>[n.id,n.name]));
  const nodeById=id=>db.prepare('SELECT * FROM meter_nodes WHERE id=?').get(id);
  function credential(user,node){
   let c=db.prepare('SELECT * FROM meter_credentials WHERE user_id=? AND node_id=?').get(user.id,node.id);
@@ -91,12 +92,17 @@ export function createMeter(store){
    store.activity.record(node,activity,body.at,deltas);
    db.prepare('INSERT INTO meter_epochs VALUES(?,?,?,?) ON CONFLICT(node_id,epoch) DO UPDATE SET last_seq=excluded.last_seq,last_sample=excluded.last_sample').run(node.id,body.epoch,body.seq,body.at);
    db.prepare('INSERT INTO meter_reports VALUES(?,?,?,?)').run(node.id,body.epoch,body.seq,hash);
-   db.prepare('UPDATE meter_nodes SET last_seen=?,applied_revision=? WHERE agent_id=?').run(Math.min(Date.now(),body.at),body.revision,node.id);
+   // Old epochs can still contribute bytes. Only the newest sample owns
+   // the collector's live timestamp and applied configuration revision.
+   const seenAt=Math.min(Date.now(),body.at);
+   db.prepare('UPDATE meter_nodes SET last_seen=?,applied_revision=? WHERE agent_id=? AND (last_seen IS NULL OR last_seen<=?)').run(seenAt,body.revision,node.id,seenAt);
    db.exec('COMMIT');return {ok:true,duplicate:false};
   }catch(e){db.exec('ROLLBACK');throw e;}
  }
- function totals(userId,nodeId){
-  const now=Date.now(),period=monthlyPeriod(now),local=new Date(now+8*3600000);
+ // Capture the clock once per response so the header, graph and individual
+ // routes cannot straddle different Shanghai days (or different months).
+ function totals(userId,nodeId,now=Date.now()){
+  const period=monthlyPeriod(now),local=new Date(now+8*3600000);
   const day=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-8*3600000;
   const data=db.prepare(`SELECT coalesce(sum(up),0) u,coalesce(sum(down),0) d,
    coalesce(sum(CASE WHEN at>=? AND at<? THEN up ELSE 0 END),0) du,coalesce(sum(CASE WHEN at>=? AND at<? THEN down ELSE 0 END),0) dd,
@@ -104,19 +110,36 @@ export function createMeter(store){
    FROM usage_summary WHERE ${[userId?'user_id=?':null,nodeId?'node_id=?':null].filter(Boolean).join(' AND ')||'1=1'}`).get(day,day+DAY,day,day+DAY,period.start,period.end,period.start,period.end,...[userId,nodeId].filter(Boolean));
   return {today:{up:data.du,down:data.dd},month:{up:data.mu,down:data.md},total:{up:data.u,down:data.d},period};
  }
- function daily(userId,nodeId){
-  const now=Date.now(),local=new Date(now+8*3600000),today=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-8*3600000,start=today-29*DAY;
+ function daily(userId,nodeId,now){
+  const local=new Date(now+8*3600000),today=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-8*3600000,start=today-29*DAY;
   const filter=[userId?'user_id=?':null,nodeId?'node_id=?':null].filter(Boolean).join(' AND ');
   const rows=new Map(db.prepare(`SELECT strftime('%Y-%m-%d',at/1000,'unixepoch','+8 hours') date,sum(up) up,sum(down) down FROM usage_summary WHERE ${filter?filter+' AND ':''}at>=? AND at<? GROUP BY date`).all(...[userId,nodeId].filter(Boolean),start,today+DAY).map(r=>[r.date,r]));
   return Array.from({length:30},(_,i)=>{const date=new Date(start+i*DAY+8*3600000).toISOString().slice(0,10);return rows.get(date)||{date,up:0,down:0};});
  }
- function usage(userId,revisions=new Map(),{includeHidden=true}={}){
-  const now=Date.now();
-  const amounts=totals(userId);
+ function usage(userId,revisions=new Map(),{includeHidden=true,now=Date.now(),inventoryById}={}){
+  const amounts=totals(userId,null,now);
   const user=store.getUser(userId),grants=new Set(JSON.parse(user.grants));
   const revisionFor=n=>{if(!revisions.has(n.agent_id)){try{revisions.set(n.agent_id,desired(nodeById(n.agent_id)).revision);}catch{revisions.set(n.agent_id,null);}}return revisions.get(n.agent_id);};
-  const routes=db.prepare('SELECT n.*,c.created started FROM meter_nodes n JOIN meter_credentials c ON c.node_id=n.id WHERE c.user_id=?').all(userId).filter(n=>includeHidden||!n.user_hidden).map(n=>{const amount=totals(userId,n.id);return {id:n.proxy_id,meterId:n.id,agentId:n.agent_id,name:n.name,lastSeen:n.last_seen,startedAt:n.started,assigned:grants.has(n.proxy_id)&&!!n.enabled&&!n.direct_delivery,kind:routeKind(n),online:!!n.enabled&&!n.direct_delivery&&n.last_seen>now-90000,synced:!n.direct_delivery&&!!revisionFor(n)&&n.applied_revision===revisionFor(n),...amount.total,today:amount.today,month:amount.month,total:amount.total};});
-  return {...amounts,daily:daily(userId),allowance:{bytes:store.displayBytes(user),enforced:false},routes,timezone:'Asia/Shanghai',coverage:'受管入口上传与下载合计；不含 DIRECT、旧共享凭据与绕过入口的连接',sampleIntervalSeconds:15,uiRefreshIntervalSeconds:store.getSettings().uiRefreshSeconds};
+  const sourceNodes=inventoryById??new Map(store.inventory().map(n=>[n.id,n]));
+  const registered=db.prepare(`SELECT n.*,c.created started,a.node_id enrolled
+   FROM meter_nodes n JOIN meter_credentials c ON c.node_id=n.id
+   LEFT JOIN meter_allowlist a ON a.node_id=c.node_id AND a.user_id=c.user_id
+   WHERE c.user_id=?`).all(userId);
+  const routes=registered.flatMap(n=>{
+   const sourceNode=sourceNodes.get(n.proxy_id);
+   if(!includeHidden&&(n.user_hidden||sourceNode?.userHidden))return [];
+   const amount=totals(userId,n.id,now);
+   const assigned=!!sourceNode&&!!n.enrolled&&grants.has(n.proxy_id)&&!!n.enabled&&!n.direct_delivery;
+   const revision=assigned?revisionFor(n):null;
+   return [{
+    id:n.proxy_id,meterId:n.id,agentId:n.agent_id,name:sourceNode?.name??n.name,
+    lastSeen:n.last_seen,startedAt:n.started,assigned,kind:routeKind(n),
+    online:!!n.enabled&&!n.direct_delivery&&n.last_seen>now-90000,
+    synced:!!revision&&n.applied_revision===revision,
+    ...amount.total,today:amount.today,month:amount.month,total:amount.total,
+   }];
+  });
+  return {...amounts,daily:daily(userId,null,now),allowance:{bytes:store.displayBytes(user),enforced:false},routes,timezone:'Asia/Shanghai',coverage:'受管入口上传与下载合计；不含 DIRECT、旧共享凭据与绕过入口的连接',sampleIntervalSeconds:15,uiRefreshIntervalSeconds:store.getSettings().uiRefreshSeconds};
  }
  return {
   desired,overrideSource,report,usage,totals,rollup,
@@ -125,10 +148,14 @@ export function createMeter(store){
   // Its token may serve surviving enabled siblings, never the retired route.
   authenticate(token){if(typeof token!=='string'||token.length<30||token.length>128)return null;return db.prepare('SELECT n.* FROM meter_nodes n WHERE n.token_hash=? AND n.agent_id=n.id AND (n.enabled=1 OR EXISTS(SELECT 1 FROM meter_nodes sibling WHERE sibling.agent_id=n.id AND sibling.enabled=1))').get(digest(token))||null;},
   register(proxyId,name,{agentId,outboundTag,clientTemplate}={}){if(!store.inventory().some(n=>n.id===proxyId&&n.type==='vless'))throw Error('节点不存在或不是 VLESS');if(agentId&&nodeById(agentId)?.agent_id!==agentId)throw Error('Invalid physical agent');if(outboundTag&&!/^[a-zA-Z0-9_-]{1,64}$/.test(outboundTag))throw Error('Invalid outbound');const id=randomUUID(),token=randomBytes(32).toString('base64url');db.prepare('INSERT INTO meter_nodes(id,proxy_id,name,token_hash,created,agent_id,outbound_tag,client_template) VALUES(?,?,?,?,?,?,?,?)').run(id,proxyId,name,digest(token),Date.now(),agentId||id,outboundTag||null,clientTemplate?JSON.stringify(clientTemplate):null);return {id,token};},
-  nodes:()=>db.prepare('SELECT id,proxy_id,name,enabled,last_seen,created,agent_id,outbound_tag,client_template,direct_delivery,user_hidden FROM meter_nodes').all().map(n=>({...n,client_template:undefined,kind:routeKind(n)})),
+  nodes(){
+   const names=currentNames();
+   return db.prepare('SELECT id,proxy_id,name,enabled,last_seen,created,agent_id,outbound_tag,client_template,direct_delivery,user_hidden FROM meter_nodes').all()
+    .map(n=>({...n,name:names.get(n.proxy_id)??n.name,client_template:undefined,kind:routeKind(n)}));
+  },
   nodeById,
-  nodeUsage(id){const n=nodeById(id);if(!n)return null;return {node:{id:n.id,name:n.name,agentId:n.agent_id,lastSeen:n.last_seen,kind:routeKind(n)},totals:totals(null,id),daily:daily(null,id),users:store.listUsers().filter(u=>u.role==='user'&&db.prepare('SELECT 1 FROM meter_credentials WHERE user_id=? AND node_id=?').get(u.id,id)).map(u=>({id:u.id,username:u.username,displayName:u.display_name,totals:totals(u.id,id)}))};},
+  nodeUsage(id){const now=Date.now(),n=nodeById(id);if(!n)return null;return {node:{id:n.id,name:currentNames().get(n.proxy_id)??n.name,agentId:n.agent_id,lastSeen:n.last_seen,kind:routeKind(n)},totals:totals(null,id,now),daily:daily(null,id,now),users:store.listUsers().filter(u=>u.role==='user'&&db.prepare('SELECT 1 FROM meter_credentials WHERE user_id=? AND node_id=?').get(u.id,id)).map(u=>({id:u.id,username:u.username,displayName:u.display_name,totals:totals(u.id,id,now)}))};},
   allowUser(nodeId,userId){const n=nodeById(nodeId),u=store.getUser(userId);if(!n||!u||u.role!=='user'||!JSON.parse(u.grants).includes(n.proxy_id))throw Error('用户未获节点授权');db.prepare('INSERT OR IGNORE INTO meter_allowlist VALUES(?,?)').run(userId,nodeId);if(!n.direct_delivery)credential(u,n);},
-  users:()=>{const revisions=new Map();return store.listUsers().filter(u=>u.role==='user').map(u=>({id:u.id,username:u.username,enabled:!!u.enabled,...usage(u.id,revisions)}));},
+  users:()=>{const now=Date.now(),revisions=new Map(),inventoryById=new Map(store.inventory().map(n=>[n.id,n]));return store.listUsers().filter(u=>u.role==='user').map(u=>({id:u.id,username:u.username,enabled:!!u.enabled,...usage(u.id,revisions,{now,inventoryById})}));},
  };
 }

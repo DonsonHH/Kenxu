@@ -24,3 +24,12 @@ export function formatUsageBytes(value,digits=2){
  while(n>=1024&&i<3){n/=1024;i++;}
  return n.toFixed(digits)+' '+units[i];
 }
+
+export function collectionStatus({enabled,routes}){
+ if(!enabled)return '已停用 · 保留历史';
+ const active=routes.filter(r=>r.assigned);
+ if(!active.length)return routes.length?'仅保留历史':'尚未接入计量';
+ const fresh=active.filter(r=>r.online&&r.synced).length;
+ if(!fresh)return '等待同步或采集';
+ return fresh===active.length?'采集正常':fresh+' / '+active.length+' 条采集正常';
+}

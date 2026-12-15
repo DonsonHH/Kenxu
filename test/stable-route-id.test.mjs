@@ -26,6 +26,9 @@ test('an in-place rename retains grants, meter UUIDs and the subscription signat
   const fresh=store.subscriptionUser(token),next=YAML.parse(store.config(fresh)).proxies[0];
   assert.equal(store.inventory()[0].id,id);
   assert.equal(store.meter.nodes()[0].id,meterId);
+  assert.equal(store.meter.nodes()[0].name,'Renamed');
+  assert.equal(store.meter.nodeUsage(meterId).node.name,'Renamed');
+  assert.equal(store.meter.usage(userId).routes[0].name,'Renamed');
   assert.deepEqual(next,{...before,name:'Renamed'});
   assert.ok(!Object.hasOwn(next,'kenxu-route-id'));
   store.importSource(serialized([proxy('Renamed')]));

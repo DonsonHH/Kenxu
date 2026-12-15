@@ -14,6 +14,8 @@ test('actual flow batches are collector/user scoped, additive, retry-safe and ne
   s.flows.heartbeat(agent,{schema:1,epoch:'new-core',at:Date.now(),scope:'selected',users:[client.email],backlog:0});
   coverage=s.flows.summary(u).coverage;assert.ok(coverage.since>earlier,'Core restart must reset coverage, not imply uninterrupted capture');
   s.flows.heartbeat(agent,{schema:1,epoch:'new-core',at:Date.now(),scope:'selected',users:[client.email],backlog:1});assert.equal(s.flows.summary(u).coverage.nodes,0,'Backlog is not complete coverage');
+  s.flows.heartbeat(agent,{schema:1,epoch:report.epoch,at:Date.now()-30000,scope:'selected',users:[client.email],backlog:0});
+  assert.equal(s.flows.summary(u).coverage.nodes,0,'A delayed heartbeat cannot erase the current backlog');
   s.setAccess(u,true,[]);assert.equal(s.flows.summary(u).coverage.totalNodes,0,'Retained historical credentials are not current delivery coverage');
   const old=at-31*86400000;s.db.prepare('INSERT INTO flow_events(agent_id,user_id,node_id,at,host,port,network,source,up,down,quality) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(agent.id,u,n.id,old,'expired.example',443,'tcp','192.0.2.1',1,2,'actual');s.flows.prune();assert.equal(JSON.stringify(s.db.prepare('SELECT host,source FROM flow_events WHERE at<?').all(Date.now()-30*86400000)).includes('192.0.2.1'),false);
  }finally{s.close();await rm(directory,{recursive:true,force:true});}
