@@ -14,11 +14,13 @@ import {activeUsageDays,hasUsage,formatUsageBytes as bytes} from './chart-model.
 import {createAIStatusUI} from './ai-status-ui.js';
 import {enhancePasswords} from './password-ui.js';
 import {createAnnouncementsUI} from './announcements-ui.js';
+import {createWorkspace} from './workspace.js';
 import {renderTrends,clearTrends} from './dashboard.js';
 enhancePasswords();
 const $=selector=>document.querySelector(selector);
 let me=null,adminState=null,adminUsage=null,timer=null,currentPanel='dashboard',usageTask=null,lastUsageAt=0,shownView='';
 let realm={adminInterface:false,policy:{uiRefreshSeconds:UI_REFRESH_SECONDS}};
+const workspace=createWorkspace();
 let lastHealth=null;
 const rendered=new Map();
 const forms=new Map();
@@ -137,8 +139,9 @@ function selectPanel(id,{focus=false}={}){
 }
 function navigation(){
  let group;const entries=routes[me.role],parts=[];
- for(const [category,id,title,glyph]of entries){if(category!==group){parts.push(node('p',category,'nav-group'));group=category;}const b=node('a',undefined,'nav-button');b.href='#'+id;b.dataset.panel=id;b.append(icon(glyph),node('span',title));b.onclick=event=>{if(event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;event.preventDefault();selectPanel(id,{focus:true});};parts.push(b);}
+ for(const [category,id,title,glyph]of entries){if(category!==group){parts.push(node('p',category,'nav-group'));group=category;}const b=node('a',undefined,'nav-button');b.href='#'+id;b.dataset.panel=id;b.setAttribute('aria-label',title);b.append(icon(glyph),node('span',title));b.onclick=event=>{if(event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;event.preventDefault();selectPanel(id,{focus:true});};parts.push(b);}
  $('#section-nav').replaceChildren(...parts);
+ workspace.layout();
  const requested=location.hash.slice(1);selectPanel(entries.some(e=>e[1]===requested)?requested:entries.some(e=>e[1]===currentPanel)?currentPanel:'dashboard');
 }
 function resetUsage(){
@@ -323,6 +326,7 @@ async function refreshUsage({force=false,propagate=false}={}){
   if(profile){
    const deliveryChanged=identity.subscriptionUrl!==profile.subscriptionUrl;
    Object.assign(identity,profile);announcementsUI.sync(identity,{auto:false});$('#account-last-use-ip').textContent=profile.lastUseIp||'暂无使用记录';accountLastUse.observe(profile.lastUseIp);const ids=new Set(profile.nodes.map(n=>n.id));if(health)health.nodes=health.nodes.filter(n=>ids.has(n.id));
+   workspace.updateName(me);
    $('.profile-initial').textContent=Array.from(me.displayName||me.username)[0].toUpperCase();
    $('#welcome-name').textContent=me.displayName||me.username;$('#account-name').textContent=me.username;$('#identity').textContent=me.username;$('#plan-name').textContent=me.planName||'好友共享';$('#node-count').textContent=me.nodes.length+' 条线路';
    $('#empty-grants').hidden=!!me.nodes.length;$('#delivery').hidden=!me.nodes.length;if(deliveryChanged)updateDelivery();
@@ -355,7 +359,9 @@ function show(view){
  const changed=shownView!==view;shownView=view;
  for(const id of ['login-view','user-view','admin-view','password-view'])$('#'+id).hidden=id!==view;
  const authenticated=!!me&&!me.mustChange;document.body.classList.toggle('guest',!authenticated);$('#workspace-nav').hidden=!authenticated;
+ workspace.sync(authenticated,me);
  for(const id of ['page-heading','menu-toggle','refresh','header-password'])$('#'+id).hidden=!authenticated;
+ $('#admin-quick').hidden=view!=='admin-view'||currentPanel!=='dashboard';
  $('#announcement-open').hidden=!authenticated||view!=='user-view'||!me?.announcements?.length;
  if(changed)window.scrollTo({top:0,behavior:'instant'});
  if(changed&&!document.body.classList.contains('booting'))revealView($('#'+view));

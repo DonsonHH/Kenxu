@@ -10,7 +10,8 @@ function draw(id,type,labels,datasets,{unit='bytes',horizontal=false,stacked=fal
  if(!canvas||canvas.closest("[hidden]"))return;
  const dark=document.documentElement.dataset.theme==='dark',text=dark?'#b4c1d7':'#56637a',grid=dark?'#303c52':'#e9edf4';
  const fingerprint=JSON.stringify([type,labels,datasets,unit,horizontal,stacked,dark]),existing=charts.get(id);
- if(existing?.fingerprint===fingerprint){existing.chart.resize();return;}
+ // Chart.js observes its container. A data refresh is not a resize.
+ if(existing?.fingerprint===fingerprint)return;
  const nonzero=datasets.some(d=>d.data.some(n=>n!==null&&(unit==='ms'?n>=0:n>0))),note=canvas.closest('.chart-card')?.querySelector('.chart-note');
  if(note)note.textContent=!labels.length?'暂无数据':!nonzero&&unit==='bytes'?'这个时间段还没有记录到用量':!nonzero&&unit==='ms'?'尚无可用的连接响应':!nonzero&&unit==='count'?'暂无节点':'';
  const formatter=n=>n===null?'未知':unit==='ms'?Math.round(n)+' ms':unit==='percent'?Math.round(n)+'%':unit==='count'?String(n):bytes(n);

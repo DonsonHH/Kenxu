@@ -13,7 +13,7 @@ await copyFile('src/policy.mjs','public/policy.js');
 await build({entryPoints:['src/icons.mjs'],outfile:'public/icons.js',bundle:true,minify:true,format:'iife',legalComments:'eof'});
 await build({entryPoints:['src/charts.mjs'],outfile:'public/charts.js',bundle:true,minify:true,format:'iife',legalComments:'eof'});
 const components=await Promise.all(['style','notifications','admin','user','charts','release','theme','rules','experience','ai-status','overlays','microinteractions','accessibility','announcements'].map(name=>readFile('public/'+name+'.css','utf8')));
-const system=await readFile('public/workspace.css','utf8');
+const system=(await Promise.all(['workspace','sky'].map(name=>readFile('public/'+name+'.css','utf8')))).join('\n');
 const styles='@layer components {\n'+components.join('\n')+'\n}\n'+system;
 const css=await transform(styles,{loader:'css',minifyWhitespace:true,legalComments:'inline'});
 if(css.warnings.length)throw Error(css.warnings.map(warning=>warning.text).join('\n'));

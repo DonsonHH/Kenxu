@@ -2,7 +2,7 @@
   "name": "kenxu",
   "private": true,
   "type": "module",
-  "version": "1.10.1",
+  "version": "1.11.0",
   "engines": {
     "node": ">=22.13.0"
   },

@@ -4,15 +4,17 @@
 
 管理员集中维护线路、分配账号与权限；用户登录后领取自己的配置，查看用量和连接状态。Kenxu 使用 Node.js 与 SQLite，当前部署运行在 Jetson 上，通过 Cloudflare Tunnel 提供 HTTPS 访问，管理后台经私有 SSH 转发访问。
 
-**v1.10.1** · [本版变更与验证](docs/review-portal-v1.10.0.md) · [使用指南](docs/user-guide.md) · [部署与维护](docs/operations.md) · [交互契约](CONTEXT.md#交互组件契约2026-10-23) · [问题反馈](https://github.com/DonsonHH/Kenxu/issues)
+**v1.11.0** · [本版变更与验证](docs/review-portal-v1.11.0.md) · [使用指南](docs/user-guide.md) · [部署与维护](docs/operations.md) · [交互契约](CONTEXT.md#交互组件契约2026-10-23) · [问题反馈](https://github.com/DonsonHH/Kenxu/issues)
 
 ## 界面预览
 
+桌面端可在侧栏底部切换外观或收起导航。页面会记住当前浏览器的选择。手机端用顶栏左侧按钮打开导航，点右侧的外观图标切换主题。
+
 | 用户工作台 | 私有管理后台 |
 | --- | --- |
-| ![本月用量、快捷操作与线路占比](docs/images/v1.10-user.png) | ![用户、线路、流量与采集状态](docs/images/v1.10-admin.png) |
+| ![本月用量、快捷操作与线路占比](docs/images/v1.11-user.png) | ![用户、线路、流量与采集状态](docs/images/v1.11-admin.png) |
 
-截图使用模拟账号和用量。两端都支持浅色、深色、跟随系统和减少动态效果。[查看手机深色界面](docs/images/v1.10-mobile.png)
+截图使用模拟账号和用量。两端都支持浅色、深色、跟随系统和减少动态效果。[查看手机深色界面](docs/images/v1.11-mobile.png)
 
 - **用户**可以对照月度额度和线路占比，检查节点响应，按日期查看 AI 服务事件。隐藏线路的历史用量合并到“其他线路”。
 - **管理员**可以从采集提醒直接筛选超过 90 秒没有上报的线路。新的读数到达时，已展开的检测详情保持打开。
