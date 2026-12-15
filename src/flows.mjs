@@ -1,6 +1,20 @@
 import {createHash} from 'node:crypto';import {isIP} from 'node:net';import {domainToASCII} from 'node:url';import {website} from './activity-summary.mjs';
 const KEEP=30*86400000,hash=v=>createHash('sha256').update(v).digest('hex'),bad=()=>{throw Error('Invalid flow observation');},amount=()=>({up:0,down:0});
 const MINIMUM_SITE_BYTES=10*1024**2;
+function observedHost(value){
+ if(typeof value!=='string'||!value||value.length>253||/[\s\x00-\x1f\x7f]/u.test(value))return '';
+ if(isIP(value))return value;
+ // Observed DNS names may use underscores. Never normalize a raw URL or
+ // allow URL parsing to turn invalid metadata into a different host.
+ if(/[\\/?#%@:]/.test(value))return '';
+ const host=domainToASCII(value.toLowerCase().replace(/\.$/,''));
+ return host.length<=253&&host.split('.').every(v=>/^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/.test(v))?host:'';
+}
+export const flowCutoff=()=>Date.now()-KEEP;
+export const flowRedaction="UPDATE flow_events SET host='',source='',port=0,quality='unknown-expired' WHERE (host<>'' OR source<>'' OR port<>0) AND ";
+export function ensureRetention(db){
+ db.exec('CREATE TABLE IF NOT EXISTS flow_retention(singleton INTEGER PRIMARY KEY CHECK(singleton=1),cutoff INTEGER NOT NULL,last_id INTEGER NOT NULL)');
+}
 export function createFlows(store){
  const db=store.db;db.exec(`CREATE TABLE IF NOT EXISTS flow_reports(agent_id TEXT NOT NULL,epoch TEXT NOT NULL,seq INTEGER NOT NULL,hash TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(agent_id,epoch,seq));
  CREATE TABLE IF NOT EXISTS flow_events(id INTEGER PRIMARY KEY,agent_id TEXT NOT NULL,user_id TEXT NOT NULL,node_id TEXT NOT NULL,at INTEGER NOT NULL,host TEXT NOT NULL,port INTEGER NOT NULL,network TEXT NOT NULL,source TEXT NOT NULL,up INTEGER NOT NULL,down INTEGER NOT NULL,quality TEXT NOT NULL);
@@ -10,23 +24,38 @@ export function createFlows(store){
  if(!db.prepare('PRAGMA table_info(flow_agents)').all().some(c=>c.name==='backlog'))db.exec('ALTER TABLE flow_agents ADD COLUMN backlog INTEGER NOT NULL DEFAULT 0');
  const owner=(agent,email)=>db.prepare('SELECT c.user_id,c.node_id,c.created FROM meter_credentials c JOIN meter_nodes n ON n.id=c.node_id WHERE n.agent_id=? AND c.email=?').get(agent.id,email);
  const identity=body=>{if(!body||body.schema!==1||typeof body.epoch!=='string'||!/^[a-zA-Z0-9:._-]{1,120}$/.test(body.epoch)||!Number.isSafeInteger(body.at)||body.at>Date.now()+300000)bad();};
- const prune=()=>db.prepare("UPDATE flow_events SET host='',source='',port=0,quality='unknown-expired' WHERE at<? AND (host<>'' OR source<>'')").run(Date.now()-KEEP).changes;prune();
+ // Scan the newly expired time range and any late arrivals, rather than
+ // revisiting all redacted history at every startup and hourly sweep.
+ ensureRetention(db);
+ function prune(){
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const prior=db.prepare('SELECT cutoff,last_id FROM flow_retention WHERE singleton=1').get();
+   const cutoff=flowCutoff(),from=Math.min(prior?.cutoff??0,cutoff);
+   const last=db.prepare('SELECT coalesce(max(id),0) id FROM flow_events').get().id;
+   let count=db.prepare(flowRedaction+'at>=? AND at<?').run(from,cutoff).changes;
+   if(prior&&last>prior.last_id)count+=db.prepare(flowRedaction+'id IN (SELECT id FROM flow_events NOT INDEXED WHERE id>? AND at<?)').run(prior.last_id,from).changes;
+   db.prepare('INSERT OR REPLACE INTO flow_retention VALUES(1,?,?)').run(cutoff,last);
+   db.exec('COMMIT');return count;
+  }catch(error){db.exec('ROLLBACK');throw error;}
+ }
+ prune();
  function report(agent,body){
   identity(body);if(!Number.isSafeInteger(body.seq)||body.seq<1||!Array.isArray(body.records)||!body.records.length||body.records.length>1000)bad();
-  const seen=new Set(),rows=body.records.map((r,i)=>{
+  const cutoff=Date.now()-KEEP,seen=new Set(),rows=body.records.map(r=>{
    if(!r||typeof r.id!=='string'||!/^[a-zA-Z0-9:._-]{1,120}$/.test(r.id)||typeof r.email!=='string'||r.email.length>150||!Number.isSafeInteger(r.at)||r.at>body.at+300000||![r.up,r.down].every(v=>Number.isSafeInteger(v)&&v>=0&&v<1e15)||!['actual','unknown-capacity','unknown-expired'].includes(r.quality))bad();
    if(seen.has(r.id))bad();seen.add(r.id);
    const found=owner(agent,r.email);if(!found){if(db.prepare('SELECT 1 FROM meter_retired_identities WHERE agent_id=? AND email=?').get(agent.id,r.email))return null;bad();}if(r.at<found.created-300000)bad();
    let host='',source='',port=0,network='unknown',quality=r.quality;
-   if(r.quality==='actual'&&r.at>=Date.now()-KEEP){
-    if(typeof r.host!=='string'||r.host.length>253||!r.host||/[\s\x00-\x1f\x7f]/u.test(r.host)||!Number.isInteger(r.port)||r.port<1||r.port>65535||!['tcp','udp'].includes(r.network)||typeof r.source!=='string'||!isIP(r.source))bad();
-    // Observed DNS owner names may contain service/cache underscores. These
-    // are display metadata, not URLs or outbound requests. Reject raw URL
-    // delimiters before URL-based ASCII conversion can silently truncate them.
-    if(!isIP(r.host)&&/[\\/?#%@:]/.test(r.host))bad();
-    host=isIP(r.host)?r.host:domainToASCII(r.host.toLowerCase().replace(/\.$/,''));if(!host||!isIP(host)&&!host.split('.').every(v=>/^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/.test(v)))bad();source=r.source;port=r.port;network=r.network;
-   }else if(r.at<Date.now()-KEEP)quality='unknown-expired';
-   return {...found,at:r.at,host,port,network,source,up:r.up,down:r.down,quality,index:i};
+   if(r.quality==='actual'&&r.at>=cutoff){
+    // Attribution metadata can be absent without making the authenticated
+    // counter delta invalid. Keep each independently valid field.
+    host=observedHost(r.host);
+    if(typeof r.source==='string'&&isIP(r.source))source=r.source;
+    if(Number.isInteger(r.port)&&r.port>=1&&r.port<=65535)port=r.port;
+    if(['tcp','udp'].includes(r.network))network=r.network;
+   }else if(r.at<cutoff)quality='unknown-expired';
+   return {...found,at:r.at,host,port,network,source,up:r.up,down:r.down,quality};
   });
   // Private labels may be removed from durable retries at retention expiry.
   const fingerprint=hash(JSON.stringify({epoch:body.epoch,seq:body.seq,at:body.at,records:body.records.map(r=>({id:r.id,email:r.email,at:r.at,up:r.up,down:r.down}))}));
@@ -45,6 +74,17 @@ export function createFlows(store){
    if(error.deliveryGap){try{db.prepare('INSERT INTO flow_delivery_faults VALUES(?,?,?) ON CONFLICT(agent_id,epoch) DO UPDATE SET needed_seq=max(needed_seq,excluded.needed_seq)').run(agent.id,body.epoch,body.seq);db.prepare('UPDATE flow_agents SET backlog=max(backlog,1) WHERE agent_id=? AND epoch=?').run(agent.id,body.epoch);db.exec('COMMIT');}catch(faultError){db.exec('ROLLBACK');throw faultError;}}
    else db.exec('ROLLBACK');throw error;
   }
+ }
+ function reportBatch(agent,body){
+  if(!Array.isArray(body?.frames)||body.frames.length<1||body.frames.length>128)bad();
+  const accepted=[];
+  // Commit one ordered frame at a time. The receipt includes only the
+  // committed prefix; a lost response never makes a retry count twice.
+  for(const frame of body.frames){
+   try{report(agent,frame);}catch(error){if(!accepted.length)throw error;return {ok:false,accepted};}
+   accepted.push({epoch:frame.epoch,seq:frame.seq});
+  }
+  return {ok:true,accepted};
  }
  function heartbeat(agent,body){identity(body);if(!['all-managed','selected'].includes(body.scope)||!Array.isArray(body.users)||body.users.length>500||!body.users.every(v=>typeof v==='string'&&v.length<=150&&owner(agent,v))||body.backlog!==undefined&&(!Number.isSafeInteger(body.backlog)||body.backlog<0))bad();
   const users=JSON.stringify([...new Set(body.users)].sort()),old=db.prepare('SELECT * FROM flow_agents WHERE agent_id=?').get(agent.id),since=old&&old.epoch===body.epoch&&old.last_seen>Date.now()-90000&&old.scope===body.scope&&old.users===users?old.since:Math.min(Date.now(),body.at);
@@ -68,5 +108,5 @@ export function createFlows(store){
   visible.sort((a,b)=>b.actual.up+b.actual.down-a.actual.up-a.actual.down||a.site.localeCompare(b.site));
   return {available:rows.length>0||covered.length>0,total,unknown,sites:visible.slice(0,10),siteCount:sites.size,visibleSiteCount:visible.length,minimumSiteBytes:MINIMUM_SITE_BYTES,smallSites,scope:'actual-flow-bytes',additive:true,from,until,coverage:{nodes:covered.length,totalNodes:agents.length,since:covered.length?Math.max(...covered.map(a=>a.since)):null,allCurrentNodes:agents.length>0&&covered.length===agents.length}};
  }
- return {report,heartbeat,summary,prune};
+ return {report,reportBatch,heartbeat,summary,prune};
 }

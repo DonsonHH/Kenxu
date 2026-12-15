@@ -4,6 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import {gzipSync} from 'node:zlib';
 import {openStore} from '../src/store.mjs';
 import {createApp} from '../src/app.mjs';
 
@@ -24,6 +25,16 @@ test('flow delivery requires collector bearer, isolates SG2/UK identities, and e
   const zero=seq=>({...body,seq,records:[{...records[0],id:'empty-'+seq,up:0,down:0}]});assert.equal((await send(zero(3),parent.token)).status,409);
   await beat();assert.equal(store.flows.summary(user).coverage.nodes,0,'The authenticated HTTP heartbeat must not hide a missing delta batch');
   assert.equal((await send(zero(2),parent.token)).status,200);assert.equal((await send(zero(3),parent.token)).status,200);await beat();assert.equal(store.flows.summary(user).coverage.nodes,2);
+  const bulk=(frames,token,compressed=false)=>fetch(origins.user+'/api/meter/flows/batch',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(compressed?{'Content-Encoding':'gzip'}:{})},body:compressed?gzipSync(JSON.stringify({frames})):JSON.stringify({frames})});
+  const receive=async (frames,compressed)=>{const result=await bulk(frames,parent.token,compressed);assert.equal(result.status,200);return result.json();};
+  const receipts=(...seqs)=>seqs.map(seq=>({epoch:body.epoch,seq}));
+  assert.equal((await bulk([zero(4)])).status,401);
+  assert.equal((await bulk(Array.from({length:129},()=>zero(4)),parent.token)).status,409);
+  assert.equal((await bulk([{...zero(4),records:[{...records[0],email:'kenxu:another-user:another-agent'}]}],parent.token)).status,409);
+  assert.deepEqual(await receive([zero(4),zero(5),zero(7)]),{ok:false,accepted:receipts(4,5)},'Only the committed prefix may be acknowledged');
+  await beat();assert.equal(store.flows.summary(user).coverage.nodes,0);
+  assert.deepEqual(await receive([zero(4),zero(5),zero(6),zero(7)],true),{ok:true,accepted:receipts(4,5,6,7)},'A lost response can be replayed idempotently with gzip');
+  await beat();assert.equal(store.flows.summary(user).coverage.nodes,2);
   assert.deepEqual(store.meter.totals(user).total,{up:0,down:0});
   store.meter.report(agent,{epoch:'native',seq:1,at:Date.now(),revision:desired.revision,counters:records.map(r=>({email:r.email,up:r.up,down:r.down}))});
   const adminSession=store.session(owner),userSession=store.session(user),endpoint='/api/admin/usage/users/'+user+'/activity-summary';

@@ -1,6 +1,6 @@
 import {UI_REFRESH_SECONDS,DISPLAY_ALLOWANCE_BYTES} from '/policy.js';
 import {createAdminUI} from '/admin.js';
-import {pointerMotion,revealPanel,revealView} from '/motion.js';
+import {pointerMotion,revealPanel,revealView,moveSelection} from '/motion.js';
 import {CLIENTS,detectPlatform,clientImport} from '/client-imports.js';
 import {createGuideUI} from '/guide-ui.js';
 import {createRulesUI} from '/rules-ui.js';
@@ -10,10 +10,11 @@ import {bindForm} from '/form-ui.js';
 import {createButtonFeedback} from './button-feedback.js';
 import {openDialog,closeDialog,resetDialogMotion,retainListFocus} from './overlay-ui.js';
 import {enhanceChoices} from './choice-ui.js';
-import {activeUsageDays} from './chart-model.js';
+import {activeUsageDays,hasUsage,formatUsageBytes as bytes} from './chart-model.js';
 import {createAIStatusUI} from './ai-status-ui.js';
 import {enhancePasswords} from './password-ui.js';
 import {createAnnouncementsUI} from './announcements-ui.js';
+import {renderTrends,clearTrends} from './dashboard.js';
 enhancePasswords();
 const $=selector=>document.querySelector(selector);
 let me=null,adminState=null,adminUsage=null,timer=null,currentPanel='dashboard',usageTask=null,lastUsageAt=0,shownView='';
@@ -21,7 +22,34 @@ let realm={adminInterface:false,policy:{uiRefreshSeconds:UI_REFRESH_SECONDS}};
 let lastHealth=null;
 const rendered=new Map();
 const forms=new Map();
-const chartChoices=[...document.querySelectorAll('.chart-switch')].map(group=>enhanceChoices(group));
+let chartsReady;
+function loadCharts(){
+ if(window.portalCharts)return Promise.resolve();
+ if(!chartsReady){
+  chartsReady=new Promise(resolve=>{
+   const script=document.createElement('script');
+   script.src='/charts.js';
+   script.onload=resolve;
+   script.onerror=()=>{
+    chartsReady=null;
+    script.remove();
+    for(const note of document.querySelectorAll('.chart-note'))note.textContent='图表加载失败，请刷新页面重试。';
+    resolve();
+   };
+   document.head.append(script);
+  });
+ }
+ return chartsReady;
+}
+const rangePicker=$('.chart-switch');
+const chartChoices=enhanceChoices(rangePicker);
+rangePicker.addEventListener('click',event=>{
+ const button=event.target.closest('[data-chart-days]');
+ if(!button||button.getAttribute('aria-pressed')==='true')return;
+ for(const item of rangePicker.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item===button));
+ window.portalCharts?.render();
+ if(pointerMotion())revealPanel($('#user-trend'));
+});
 const refreshFeedback=createButtonFeedback($('#refresh'),{iconOnly:true});
 let refreshGeneration=0,refreshReset;
 function resetManualRefresh(){refreshGeneration++;clearTimeout(refreshReset);refreshFeedback.reset();$('#refresh').disabled=false;}
@@ -41,7 +69,6 @@ const rulesUI=createRulesUI({api,node,tell,getUsers:()=>adminState?.users.filter
 const kindName=kind=>({direct:'自建入口',forwarded:'SG2 → Glasgow · TCP','residential-ipv6':'住宅 IPv6 出口',relay:'Jetson → 第三方','direct-unmetered':'直连第三方 · 不计量',unmanaged:'未接入计量'}[kind]||'受管入口');
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'等待首次采样';
 const total=value=>bytes((value?.up||0)+(value?.down||0));
-function bytes(value){if(value<1024)return value+' B';const units=['KB','MB','GB','TB'];let n=value/1024,i=0;while(n>=1024&&i<3){n/=1024;i++;}return n.toFixed(2)+' '+units[i];}
 function node(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el;}
 const icon=name=>window.portalIcon?.(name)||node('span');
 const detectedPlatform=detectPlatform(navigator);let selectedClient=detectedPlatform==='ios'?'shadowrocket':detectedPlatform==='android'?'clash-meta':'clash-verge';
@@ -50,7 +77,10 @@ const guideUI=createGuideUI({root:$('#user-view [data-panel="knowledge"]'),revea
 function guidePlatform(platform){guideUI.select(platform,{client:selectedClient});}
 function updateDelivery(){
  resetCopyFeedback();
- const choice=$('#client-choice');choice.value=selectedClient;guidePlatform(CLIENTS[selectedClient].platform);
+ const choice=$('#client-choice');choice.value=selectedClient;
+ const glyph=CLIENTS[selectedClient].platform==='desktop'?'desktop':'mobile';
+ choice.previousElementSibling.replaceWith(icon(glyph));
+ guidePlatform(CLIENTS[selectedClient].platform);
  const link=$('#import-clash');link.replaceChildren(icon('subscription'),node('span','一键导入 '+CLIENTS[selectedClient].name));
  $('#subscription-kind').textContent=CLIENTS[selectedClient].kind+'链接';
  const note=selectedClient==='shadowrocket'?'节点订阅，不含 Clash 分流规则。':selectedClient==='stash'?'已适配 Stash，DNS 使用客户端设置。':'';$('#client-import-note').textContent=note;$('#client-import-note').hidden=!note;
@@ -58,7 +88,7 @@ function updateDelivery(){
  if(!me?.subscriptionUrl||me.mustChange){link.removeAttribute('href');$('#subscription').value='';return;}
  const delivery=clientImport(me.subscriptionUrl,selectedClient,realm.policy.subscriptionMinutes);link.href=delivery.scheme;$('#subscription').value=delivery.remote;$('#subscription').type='password';$('#show-sub').textContent='显示';$('#show-sub').setAttribute('aria-pressed','false');
 }
-const adminUI=createAdminUI({api,node,bytes,time,tell,reload:load,getState:()=>adminState,getPanel:()=>currentPanel,getIdentity:()=>me});
+const adminUI=createAdminUI({api,node,bytes,time,tell,loadCharts,reload:load,getState:()=>adminState,getPanel:()=>currentPanel,getIdentity:()=>me});
 const accountLastUse=createAccountLastUseUI({api,getIdentity:()=>me,getPanel:()=>currentPanel});
 const aiStatusUI=createAIStatusUI({api,node,getIdentity:()=>me,getPanel:()=>currentPanel});
 function applyRealm(info){realm=info;document.body.classList.toggle('admin-shell',info.adminInterface);for(const span of document.querySelectorAll('.brand>span'))span.textContent=info.title;document.title=info.adminInterface?info.title+' · 私有管理后台':info.title;$('#release-version').textContent=info.version?'v'+info.version:'';
@@ -67,7 +97,14 @@ function applyRealm(info){realm=info;document.body.classList.toggle('admin-shell
  $('.password-card>p.muted').textContent='至少 '+info.policy.minPasswordLength+' 个字符。保存后重新登录，旧订阅链接失效。';
  const periodLabel=document.querySelector('.plan-meta span:last-child b');if(periodLabel)periodLabel.textContent=info.policy.subscriptionMinutes+' 分钟';
  const recommendation=document.querySelector('#delivery .notice.subtle');if(recommendation)recommendation.textContent='订阅建议每 '+info.policy.subscriptionMinutes+' 分钟更新。已有配置若手动保存了其他间隔，请在客户端「编辑信息」中修改。';
- if(info.adminInterface){$('.intro h1').textContent=info.title;$('.intro>p').textContent='账号、节点、用量与系统运行。私有入口，仅限管理员。';$('.login-card h2').textContent='管理员登录';$('#login-form .primary').textContent='登录管理后台';$('#invite-badge').textContent='私有管理入口';}
+ if(info.adminInterface){
+  $('.intro h1').textContent='站点管理中心';
+  $('.intro-caption p').textContent='管理账号、线路与站点用量。';
+  $('.login-card h2').textContent='管理员登录';
+  $('.login-card .muted').textContent='仅限通过私有入口访问';
+  $('#login-form .primary').replaceChildren('登录管理后台',icon('forward'));
+  $('#invite-badge').textContent='私有管理入口';
+ }
 }
 function mobileMenu(open,{focus=true,animate=focus}={}){
  const mobile=matchMedia('(max-width:850px)').matches;if(open&&!mobile)return;
@@ -81,6 +118,7 @@ function mobileMenu(open,{focus=true,animate=focus}={}){
 }
 function selectPanel(id,{focus=false}={}){
  if(!me||me.mustChange)return;const entry=routes[me.role].find(r=>r[1]===id);if(!entry)return;
+ const previousLink=$('#section-nav [aria-current="page"]');
  const changed=currentPanel!==id;currentPanel=id;show(me.role==='admin'?'admin-view':'user-view');
  for(const panel of document.querySelectorAll('#user-view [data-panel],#admin-view [data-panel]'))panel.hidden=panel.dataset.panel!==id;
  for(const b of $('#section-nav').querySelectorAll('[data-panel]')){if(b.dataset.panel===id)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
@@ -90,7 +128,12 @@ function selectPanel(id,{focus=false}={}){
  if(me.role==='admin'){adminUI.onPanel(id);rulesUI.onPanel(id);}
  else{accountLastUse.onPanel(id);aiStatusUI.onPanel(id);guideUI.onPanel(id);}
  window.portalCharts?.render();
- if(focus&&changed){if(me.role==='user')revealPanel($('#user-view [data-panel="'+id+'"]'));window.scrollTo({top:0,behavior:'instant'});}
+ if(focus&&changed){
+  const selected=$('#section-nav [aria-current="page"]');
+  revealPanel($(me.role==='user'?'#user-view [data-panel]:not([hidden])':'#admin-view [data-panel]:not([hidden])'));
+  moveSelection(previousLink,selected);
+  window.scrollTo({top:0,behavior:'instant'});
+ }
 }
 function navigation(){
  let group;const entries=routes[me.role],parts=[];
@@ -105,14 +148,28 @@ function resetUsage(){
  rendered.clear();
  for(const selector of ['#password-form','#user-form','#reset-form','#import-form'])resetForm($(selector));
  guideUI.reset();
- for(const id of ['usage-today','usage-month','usage-total','plan-used','plan-percent','period-label','reset-date','admin-month-up','admin-month-down','admin-today','admin-total','fresh-routes'])$('#'+id).textContent='—';
+ for(const id of ['range-up','range-down','range-average','usage-today','usage-month','usage-total','plan-used','plan-percent','plan-quota','account-allowance','account-subscription-interval','period-label','reset-date','admin-month-up','admin-month-down','admin-today','admin-total','fresh-routes'])$('#'+id).textContent='—';
+ $('#plan-progress').removeAttribute('aria-valuetext');
+ $('#allowance-note').textContent='';
+ $('#history-section').hidden=true;
  $('#plan-progress').value=0;$('#page-sync').textContent='';$('#usage-sync').textContent='读取中';$('#admin-usage-sync').textContent='读取中';
  for(const id of ['node-list','usage-routes','users-list','admin-usage-list','admin-nodes','audit-list','daily-list'])$('#'+id).replaceChildren();
  adminUsage=null;lastUsageAt=0;
  lastHealth=null;for(const id of ['nodes-normal','nodes-failed'])$('#'+id).textContent='—';
  $('#dashboard-nodes').textContent='—';$('#dashboard-nodes-note').textContent='查看节点状态';$('#plan-name').textContent='好友共享';
  window.portalCharts?.clear();
- for(const choices of chartChoices)choices.sync();
+ clearTrends();
+ for(const role of ['admin','user']){
+  $('#'+role+'-node-filter').value='all';
+  $('#'+role+'-node-empty').hidden=true;
+ }
+ $('#collection-warning').hidden=true;
+ $('#usage-sync').hidden=true;
+ $('#shown-users').textContent='';
+ $('.availability-bars').replaceChildren();
+ $('.profile-initial').textContent='';
+ for(const button of rangePicker.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.chartDays==='7'));
+ chartChoices.sync();
  $('#import-clash').removeAttribute('href');$('#subscription').value='';
  adminUI.reset();
  accountLastUse.reset();
@@ -123,14 +180,16 @@ function resetUsage(){
 function dropSession(){clearInterval(timer);me=null;adminState=null;announcementsUI.reset();resetUsage();$('#subscription').value='';$('#import-clash').removeAttribute('href');$('#identity').hidden=true;$('#logout').hidden=true;mobileMenu(false,{focus:false,animate:false});show('login-view');}
 function routeCard(n,r,{admin=false}={}){
  const card=node(admin?'div':'li',undefined,'route-card'),top=node('div',undefined,'route-top'),info=node('div');
+ card.dataset.routeId=n.id;
  const presentation=nodePresentation(n,r);info.append(nodeTitle(n,{node}),node('small',kindName(presentation.kind),'route-kind'));
  const h=lastHealth?.nodes.find(h=>h.id===n.id),healthLabels={normal:'正常',failed:'异常',pending:'待检测',stale:'待更新',unsupported:'暂不支持'};
  const unmetered=presentation.kind==='direct-unmetered',online=admin?(unmetered?h?.status==='normal':!!r?.enabled&&r.last_seen>Date.now()-90000):h?.status==='normal',status=admin?(unmetered?'直连 · 未计量':!r?'未计量':online?'采集正常':'采集暂离线'):healthLabels[h?.status||'pending'];
+ card.dataset.state=admin&&(!r?.enabled||unmetered)?'unmanaged':online?'normal':'attention';
  top.append(info,node('span',status,'chip '+(online?'online':h?.status==='failed'?'failed':'pending')));card.append(top);
  const split=h?.latencyMetric==='http-response-v2',measured=h?.status==='normal'&&Number.isFinite(h.latency),values=node('div',undefined,'node-metrics');
  const response=httpResponseMs(h);
  for(const [label,value]of [[admin&&!split?'全程检测':'HTTP 响应',admin?(measured?h.latency+' ms':'—'):response!==null?response+' ms':'—'],[admin?'连接准备':'本月用量',admin?measured&&split?h.setupMs+' ms':'—':r?total(r.month):'—']]){const item=node('span',label);item.append(node('strong',value));values.append(item);}card.append(values);
- if(admin&&measured&&split){const details=node('details',undefined,'latency-breakdown');details.append(node('summary','查看检测耗时'),node('p',`连接准备 ${h.setupMs} ms · HTTP 响应 ${h.latency} ms · 全程 ${h.totalMs} ms`));details.append(node('p','Jetson → 节点 → '+(h.target==='gstatic-204'?'Gstatic 204':'Cloudflare trace')+'。HTTP 响应不含 DNS、代理和 TLS 建链；不是 ICMP ping，也不是你本机的测速结果。','fine'));card.append(details);}
+ if(admin&&measured&&split){const details=node('details',undefined,'latency-breakdown');const summary=node('summary','查看检测耗时');summary.id='latency-'+n.id;details.append(summary,node('p',`连接准备 ${h.setupMs} ms · HTTP 响应 ${h.latency} ms · 全程 ${h.totalMs} ms`));details.append(node('p','Jetson → 节点 → '+(h.target==='gstatic-204'?'Gstatic 204':'Cloudflare trace')+'。HTTP 响应不含 DNS、代理和 TLS 建链；不是 ICMP ping，也不是你本机的测速结果。','fine'));card.append(details);}
  if(!admin){
   const samples=h?.history.slice(-24)||[],history=node('div',undefined,'node-check-history'),strip=node('div',undefined,'status-strip');strip.setAttribute('role','img');strip.setAttribute('aria-label','最近 '+samples.length+' 次连接检测，左旧右新；'+samples.filter(s=>s.status==='normal').length+' 次正常，'+samples.filter(s=>s.status==='failed').length+' 次异常，其余未确认。');
   for(const sample of samples){const bar=node('span',undefined,sample.status);bar.title=time(sample.at)+' · '+(healthLabels[sample.status]||sample.status);bar.setAttribute('aria-hidden','true');strip.append(bar);}if(!strip.children.length)strip.append(node('span',undefined,'pending'));
@@ -138,45 +197,118 @@ function routeCard(n,r,{admin=false}={}){
  }
  if(admin)card.append(node('p',unmetered?((n.userHidden||r?.user_hidden?'用户端隐藏 · ':'')+'直连出口未计量'+(r?' · 已保留旧记录':'')):'最近采样 · '+time(r?.last_seen),'fine'));return card;
 }
+function filterNodes(role){
+ const region=$(role==='user'?'#node-list':'#admin-nodes');
+ const selected=$('#'+role+'-node-filter').value;
+ const cards=region.querySelectorAll('.route-card');
+ let shown=0;
+ for(const group of region.querySelectorAll('.node-group')){
+  let count=0;
+  for(const card of group.querySelectorAll('.route-card')){
+   card.hidden=selected!=='all'&&card.dataset.state!==selected;
+   if(!card.hidden)count++;
+  }
+  group.hidden=count===0;
+  group.querySelector('.node-group-heading .badge').textContent=count+' 条线路';
+  group.style.setProperty('--node-span',Math.min(3,count));
+  group.style.setProperty('--node-span-wide',Math.min(6,count));
+  shown+=count;
+ }
+ $('#'+role+'-node-empty').hidden=cards.length===0||shown>0;
+}
+for(const role of ['user','admin']){
+ $('#'+role+'-node-filter').addEventListener('change',()=>{
+  filterNodes(role);
+  revealPanel($(role==='user'?'#node-list':'#admin-nodes'));
+ });
+}
+$('#collection-warning').addEventListener('click',()=>{
+ $('#admin-node-filter').value='attention';
+ filterNodes('admin');
+ selectPanel('nodes',{focus:true});
+ $('#admin-node-filter').focus({preventScroll:true});
+ $('#admin-node-filter').scrollIntoView({block:'center',behavior:'instant'});
+});
 function renderDaily(rows){
  if(!changed('daily',rows))return;
- const active=activeUsageDays(rows);$('#daily-active-count').textContent=active.length+' 天有用量';$('#daily-empty').hidden=!!active.length;$('#daily-table').hidden=!active.length;
+ const active=activeUsageDays(rows);
+ const sums=rows.reduce((totals,row)=>({up:totals.up+row.up,down:totals.down+row.down}),{up:0,down:0});
+ $('#range-up').textContent=rows.length?bytes(sums.up):'—';
+ $('#range-down').textContent=rows.length?bytes(sums.down):'—';
+ $('#range-average').textContent=rows.length?bytes(Math.round((sums.up+sums.down)/rows.length)):'—';
+ $('#daily-active-count').textContent=active.length+' 天有用量';$('#daily-empty').hidden=!!active.length;$('#daily-table').hidden=!active.length;
  $('#daily-list').replaceChildren(...active.map(r=>{const tr=node('tr');for(const value of [r.date,bytes(r.up),bytes(r.down),total(r)])tr.append(node('td',value));return tr;}));
 }
 function renderTraffic(){
  if(!adminUsage)return;const term=$('#traffic-search').value.toLowerCase();
  const users=adminUsage.users.filter(u=>u.username.toLowerCase().includes(term));
- $('#admin-usage-list').replaceChildren(...users.map(u=>{const row=node('div',undefined,'user-row'),info=node('div');
+ const restore=retainListFocus($('#admin-usage-list'));
+ $('#admin-usage-list').replaceChildren(...users.map(u=>{const row=node('div',undefined,'user-row'),info=node('div',undefined,'person-info');
+ info.dataset.initial=Array.from(u.username)[0].toUpperCase();
  info.append(node('strong',u.username),node('small',!u.enabled?'已停用 · 保留历史':u.routes.length?u.routes.some(r=>r.online&&r.synced)?'采集正常':'等待同步或采集':'尚未接入计量'));
  const values=node('div',undefined,'usage-line');for(const [label,value]of [['今天',u.today],['本月',u.month],['累计',u.total]]){const item=node('span',label);item.append(node('b',u.routes.length?total(value):'—'));values.append(item);}const actions=node('div',undefined,'actions');actions.append(adminUI.userUsageButton(u.id));row.append(info,values,actions);return row;}));
  if(!users.length)$('#admin-usage-list').append(node('p','暂无匹配的用量记录。','muted'));
+ restore();
 }
 function renderUsage(data){
- window.portalCharts?.update(data,lastHealth,me.role);
+ const identity=me;
+ if(window.portalCharts)window.portalCharts.update(data,lastHealth,identity.role);
+ else loadCharts().then(()=>{
+  if(me===identity)window.portalCharts?.update(data,lastHealth,identity.role);
+ });
  $('#page-sync').textContent='更新于 '+new Date().toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
  if(me.role==='admin'){
-  adminUsage=data;renderTraffic();$('#admin-usage-sync').textContent='每 '+realm.policy.uiRefreshSeconds+' 秒刷新';$('#admin-sync').textContent='每 '+realm.policy.uiRefreshSeconds+' 秒刷新';
+  adminUsage=data;
+  if(changed('admin-traffic',data.users.map(u=>[u.id,u.username,u.enabled,u.today,u.month,u.total,u.routes.length,u.routes.some(r=>r.online&&r.synced)])))renderTraffic();
+  $('#admin-usage-sync').textContent='每 '+realm.policy.uiRefreshSeconds+' 秒刷新';$('#admin-sync').textContent='每 '+realm.policy.uiRefreshSeconds+' 秒刷新';
   const sum=field=>data.users.reduce((r,u)=>({up:r.up+u[field].up,down:r.down+u[field].down}),{up:0,down:0});
   const month=sum('month');$('#admin-month-up').textContent=bytes(month.up);$('#admin-month-down').textContent=bytes(month.down);$('#admin-today').textContent=total(sum('today'));$('#admin-total').textContent=total(sum('total'));
-  const activeNodes=data.nodes.filter(n=>n.enabled);
-  $('#fresh-routes').textContent=activeNodes.filter(n=>n.last_seen>Date.now()-90000).length+' / '+activeNodes.length;
+  const activeNodes=data.nodes.filter(n=>n.enabled&&!n.direct_delivery);
+  const freshAfter=Date.now()-90000;
+  const overdue=activeNodes.filter(n=>!n.last_seen||n.last_seen<=freshAfter).length;
+  $('#collection-warning').hidden=overdue===0;
+  $('#collection-warning span').textContent=overdue+' 条线路最近 90 秒内未上报，查看详情';
+  $('#fresh-routes').textContent=(activeNodes.length-overdue)+' / '+activeNodes.length;
   $('#collectors-stat').textContent=new Set(activeNodes.map(n=>n.agent_id)).size+' 个采集器';
-  renderNodeGroups($('#admin-nodes'),adminState.nodes,n=>{const m=data.nodes.find(m=>m.proxy_id===n.id),card=routeCard(n,m,{admin:true});if(m)adminUI.addNodeAmounts(card,m,data);return card;},{node});adminUI.onUsage();
+  const nodeAmounts=data.users.map(u=>u.routes.map(r=>[r.meterId,r.month]));
+  if(changed('admin-nodes',[adminState.nodes,data.nodes,nodeAmounts,lastHealth?.nodes,activeNodes.map(n=>n.last_seen>freshAfter)])){
+   const list=$('#admin-nodes'),restore=retainListFocus(list);
+   const expanded=new Set([...list.querySelectorAll('details[open]')].map(d=>d.closest('.route-card').dataset.routeId));
+   renderNodeGroups(list,adminState.nodes,n=>{
+    const m=data.nodes.find(m=>m.proxy_id===n.id),card=routeCard(n,m,{admin:true});
+    if(m)adminUI.addNodeAmounts(card,m,data);
+    if(expanded.has(n.id))card.querySelector('details')?.setAttribute('open','');
+    return card;
+   },{node});
+   filterNodes('admin');
+   restore();
+  }
+  adminUI.onUsage();
  }else{
   const normal=lastHealth?.nodes.filter(n=>n.status==='normal').length;$('#nodes-normal').textContent=normal??'—';$('#nodes-failed').textContent=lastHealth?.nodes.filter(n=>n.status==='failed').length??'—';$('#dashboard-nodes').textContent=normal===undefined?'—':normal+' / '+me.nodes.length;$('#dashboard-nodes-note').textContent=normal===undefined?'等待检测结果':'正常 / 已分配';
-  const connected=data.routes.length>0,used=data.month.up+data.month.down,quota=data.allowance?.bytes||DISPLAY_ALLOWANCE_BYTES;
+  const availability=me.nodes.map(n=>lastHealth?.nodes.find(h=>h.id===n.id)?.status||'pending');
+  if(changed('availability',availability)){
+   $('.availability-bars').replaceChildren(...availability.map(status=>node('i',undefined,status)));
+  }
+  const connected=hasUsage(data),used=data.month.up+data.month.down,quota=data.allowance?.bytes||DISPLAY_ALLOWANCE_BYTES;
   for(const [id,value]of [['usage-today',data.today],['usage-month',data.month],['usage-total',data.total]])$('#'+id).textContent=connected?total(value):'—';
   $('#plan-used').textContent=connected?bytes(used):'—';$('#plan-percent').textContent=connected?(used/quota*100).toFixed(1)+'%':'未接入计量';$('#plan-progress').value=connected?Math.min(100,used/quota*100):0;
   $('#plan-quota').textContent='/ '+bytes(quota);
   $('#plan-progress').setAttribute('aria-valuetext',connected?(used/quota*100).toFixed(1)+'%，仅展示、不限制使用':'尚未接入计量');
   $('#period-label').textContent=data.period.label;$('#reset-date').textContent=new Date(data.period.end).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'});
-  $('#allowance-note').textContent=used>quota?'已超过展示额度，仍可继续使用。':'额度仅供参考，不限制使用。';
+  $('#allowance-note').textContent=!connected?'':used>quota?'已超过展示额度，仍可继续使用。':'额度仅供参考，不限制使用。';
   $('#account-allowance').textContent=bytes(quota)+' / 月';$('#account-subscription-interval').textContent=realm.policy.subscriptionMinutes+' 分钟';
+  $('#usage-sync').hidden=true;
   $('#usage-sync').textContent=!connected?'尚未接入计量':data.routes.some(r=>r.assigned&&r.online&&r.synced)?'采集正常 · 每 '+data.uiRefreshIntervalSeconds+' 秒刷新':'等待同步 · 保留历史';
-  if(changed('nodes',[me.nodes,lastHealth?.nodes,data.routes.map(r=>({id:r.id,month:r.month,kind:r.kind}))])){renderNodeGroups($('#node-list'),me.nodes,n=>routeCard(n,data.routes.find(r=>r.id===n.id)),{node,list:true});if(!me.nodes.length)$('#node-list').append(node('p','尚未分配线路，请联系 Donson。','notice'));}
+  if(changed('nodes',[me.nodes,lastHealth?.nodes,data.routes.map(r=>({id:r.id,month:r.month,kind:r.kind}))])){
+   renderNodeGroups($('#node-list'),me.nodes,n=>routeCard(n,data.routes.find(r=>r.id===n.id)),{node,list:true});
+   if(!me.nodes.length)$('#node-list').append(node('p','尚未分配线路，请联系 Donson。','notice'));
+   filterNodes('user');
+  }
   const history=data.routes.filter(r=>!r.assigned);$('#history-section').hidden=!history.length;
   if(changed('history',history.map(r=>({name:r.name,up:r.up,down:r.down}))))$('#usage-routes').replaceChildren(...history.map(r=>{const item=node('li'),details=node('span');details.append(node('strong',displayNodeName(r.name)),node('small','当前未授权'));item.append(details,node('span',total(r)));return item;}));
-  renderDaily(data.daily);
+  renderDaily(connected?data.daily:[]);
+  renderTrends(connected?data.daily:[]);
  }
 }
 async function refreshUsage({force=false,propagate=false}={}){
@@ -185,16 +317,27 @@ async function refreshUsage({force=false,propagate=false}={}){
  if(!force&&Date.now()-lastUsageAt<(realm.policy.uiRefreshSeconds||UI_REFRESH_SECONDS)*1000)return;
  const task={identity};
  task.promise=(async()=>{try{
-  const [data,health,profile]=await Promise.all([api(identity.role==='admin'?'/api/admin/usage':'/api/usage'),api(identity.role==='admin'?'/api/admin/nodes/status':'/api/nodes/status').catch(()=>null),identity.role==='user'?api('/api/me'):null]);
+  const [data,freshHealth,profile]=await Promise.all([api(identity.role==='admin'?'/api/admin/usage':'/api/usage'),api(identity.role==='admin'?'/api/admin/nodes/status':'/api/nodes/status').catch(()=>null),identity.role==='user'?api('/api/me'):null]);
   if(me!==identity)return;
+  const health=freshHealth||(lastHealth&&{...lastHealth,nodes:lastHealth.nodes.map(n=>({...n,status:'stale',latency:null}))});
   if(profile){
    const deliveryChanged=identity.subscriptionUrl!==profile.subscriptionUrl;
    Object.assign(identity,profile);announcementsUI.sync(identity,{auto:false});$('#account-last-use-ip').textContent=profile.lastUseIp||'暂无使用记录';accountLastUse.observe(profile.lastUseIp);const ids=new Set(profile.nodes.map(n=>n.id));if(health)health.nodes=health.nodes.filter(n=>ids.has(n.id));
+   $('.profile-initial').textContent=Array.from(me.displayName||me.username)[0].toUpperCase();
    $('#welcome-name').textContent=me.displayName||me.username;$('#account-name').textContent=me.username;$('#identity').textContent=me.username;$('#plan-name').textContent=me.planName||'好友共享';$('#node-count').textContent=me.nodes.length+' 条线路';
    $('#empty-grants').hidden=!!me.nodes.length;$('#delivery').hidden=!me.nodes.length;if(deliveryChanged)updateDelivery();
   }
+  if(!freshHealth&&health&&identity.role==='admin'){
+   const allowed=new Set(adminState.nodes.map(n=>n.id));
+   health.nodes=health.nodes.filter(n=>allowed.has(n.id));
+  }
   lastHealth=health;renderUsage(data);lastUsageAt=Date.now();
- }catch(err){if(me===identity){if(err.status===401){dropSession();tell('登录已过期，请重新登录。','info');}else{$(identity.role==='admin'?'#admin-usage-sync':'#usage-sync').textContent='更新失败 · 数据可能过期';$('#page-sync').textContent='等待重新连接';}}throw err;}
+  if(!freshHealth){
+   $('#page-sync').textContent='节点状态更新失败';
+   throw Object.assign(Error('用量已更新，节点状态更新失败，请稍后重试。'),{partial:true});
+  }
+ }catch(err){if(me===identity&&!err.partial){if(err.status===401){dropSession();tell('登录已过期，请重新登录。','info');}else{$(identity.role==='admin'?'#admin-usage-sync':'#usage-sync').textContent='更新失败 · 数据可能过期';$('#page-sync').textContent='等待重新连接';
+  if(identity.role==='user')$('#usage-sync').hidden=false;}}throw err;}
  finally{if(usageTask===task)usageTask=null;}})();usageTask=task;try{return await task.promise;}catch(err){if(propagate)throw err;}
 }
 async function api(url,{method='GET',body}={}){
@@ -215,7 +358,7 @@ function show(view){
  for(const id of ['page-heading','menu-toggle','refresh','header-password'])$('#'+id).hidden=!authenticated;
  $('#announcement-open').hidden=!authenticated||view!=='user-view'||!me?.announcements?.length;
  if(changed)window.scrollTo({top:0,behavior:'instant'});
- if(changed&&!document.body.classList.contains('booting')&&!realm.adminInterface)revealView($('#'+view));
+ if(changed&&!document.body.classList.contains('booting'))revealView($('#'+view));
 }
 async function load(){
  clearInterval(timer);
@@ -226,14 +369,19 @@ async function load(){
  $('#identity').textContent=me.username;
  if(me.mustChange){$('#password-title').textContent='首次登录，请修改初始密码';$('#password-back').hidden=true;const entering=shownView!=='password-view';show('password-view');if(entering)$('#password-form input').focus({preventScroll:true});return;}
  const view=me.role==='admin'?'admin-view':'user-view',entering=shownView!==view;show(view);navigation();if(entering)$('#page-heading').focus({preventScroll:true});
+ const chartSession=me;
+ void loadCharts();
  if(me.role==='admin'){await loadAdmin();}else{
+  $('.profile-initial').textContent=Array.from(me.displayName||me.username)[0].toUpperCase();
   $('#welcome-name').textContent=me.displayName||me.username;$('#account-name').textContent=me.username;$('#plan-name').textContent=me.planName||'好友共享';$('#node-count').textContent=me.nodes.length+' 条线路';
   $('#empty-grants').hidden=!!me.nodes.length;$('#delivery').hidden=!me.nodes.length;$('#subscription').value=me.subscriptionUrl||'';$('#subscription').type='password';$('#show-sub').textContent='显示';$('#show-sub').setAttribute('aria-pressed','false');
   updateDelivery();
   renderNodeGroups($('#node-list'),me.nodes,n=>routeCard(n),{node,list:true});
   announcementsUI.sync(me);
  }
- await refreshUsage({force:true});timer=setInterval(()=>{if(!document.hidden){refreshUsage();if(me?.role==='user')aiStatusUI.onPanel(currentPanel);}},(realm.policy.uiRefreshSeconds||UI_REFRESH_SECONDS)*1000);
+ await refreshUsage({force:true});
+ if(me!==chartSession)return;
+ timer=setInterval(()=>{if(!document.hidden){refreshUsage();if(me?.role==='user')aiStatusUI.onPanel(currentPanel);}},(realm.policy.uiRefreshSeconds||UI_REFRESH_SECONDS)*1000);
 }
 async function loadAdmin(){
  const restoreFocus=retainListFocus($('#admin-view')),identity=me;$('#new-user').disabled=true;
@@ -245,8 +393,10 @@ function renderUsers(){
  const restoreFocus=retainListFocus($('#users-list'));
  const term=$('#search-users').value.toLowerCase(),filter=$('#user-filter').value;
  const users=adminState.users.filter(u=>u.role==='user'&&u.username.toLowerCase().includes(term)&&(filter==='all'||filter==='enabled'&&u.enabled||filter==='disabled'&&!u.enabled)).sort((a,b)=>b.enabled-a.enabled);
+ $('#shown-users').textContent=users.length+' 人';
  $('#users-list').replaceChildren(...users.map(u=>{
-  const row=node('div',undefined,'user-row'),info=node('div');info.append(node('strong',u.display_name?u.display_name+' · '+u.username:u.username),node('small',(!u.enabled?'已停用':u.active?'允许领取':'已到期')+' · '+u.grants.filter(id=>adminState.nodes.some(n=>n.id===id)).length+' 条线路'+(u.must_change?' · 待改初始密码':'')+(u.email?' · '+u.email:'')));
+  const row=node('div',undefined,'user-row'),info=node('div',undefined,'person-info');
+  info.dataset.initial=Array.from(u.username)[0].toUpperCase();info.append(node('strong',u.display_name?u.display_name+' · '+u.username:u.username),node('small',(!u.enabled?'已停用':u.active?'允许领取':'已到期')+' · '+u.grants.filter(id=>adminState.nodes.some(n=>n.id===id)).length+' 条线路'+(u.must_change?' · 待改初始密码':'')+(u.email?' · '+u.email:'')));
   const buttons=node('div',undefined,'actions'),edit=node('button','编辑账号','secondary'),reset=node('button','重置密码','quiet');
   edit.dataset.dialogOpener='account-edit:'+u.id;reset.dataset.dialogOpener='account-reset:'+u.id;
   edit.onclick=event=>editUser(u,event.currentTarget);reset.onclick=event=>{const f=$('#reset-form');resetForm(f);f.elements.id.value=u.id;$('#reset-title').textContent='重置密码 · '+u.username;$('#reset-status').textContent='';openDialog($('#reset-dialog'),{opener:event.currentTarget});};
@@ -322,4 +472,4 @@ matchMedia('(max-width:850px)').addEventListener('change',()=>mobileMenu(false,{
 window.addEventListener('hashchange',()=>selectPanel(location.hash.slice(1),{focus:true}));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshUsage();if(me?.role==='user')aiStatusUI.onPanel(currentPanel);}});
 window.addEventListener('pageshow',event=>{if(event.persisted){dropSession();load().catch(e=>error(e.message));}});
-load().catch(e=>error(e.message)).finally(()=>{document.body.classList.remove('booting');if(!me&&!realm.adminInterface)revealView($('#login-view'),{initial:true});});
+load().catch(e=>error(e.message)).finally(()=>{document.body.classList.remove('booting');if(!me)revealView($('#login-view'),{initial:true});});

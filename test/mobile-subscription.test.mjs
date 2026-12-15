@@ -1,5 +1,16 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import YAML from 'yaml';import {mkdtemp,rm} from 'node:fs/promises';import path from 'node:path';import {tmpdir} from 'node:os';
 import {shadowrocketSubscription,stashConfiguration} from '../src/mobile-subscription.mjs';import {clientImport,detectPlatform} from '../public/client-imports.js';import {openStore} from '../src/store.mjs';import {createApp} from '../src/app.mjs';
+test('Stash keeps a chained route while Shadowrocket exports the standalone nodes',()=>{
+ const front={name:'Front',type:'vless',server:'front.example',port:443,uuid:'front-fixture'};
+ const exit={...front,name:'Exit',server:'exit.example',uuid:'exit-fixture','dialer-proxy':front.name};
+ const configuration=YAML.stringify({proxies:[front,exit]});
+ assert.deepEqual(YAML.parse(stashConfiguration(configuration)).proxies,[front,exit]);
+ const decoded=Buffer.from(shadowrocketSubscription(configuration),'base64').toString();
+ assert.equal(new URL(decoded.trim()).hostname,'front.example');
+ assert.ok(!decoded.includes('exit-fixture'));
+ const direct=YAML.stringify({proxies:[{...front,'dialer-proxy':'DIRECT'},exit]});
+ assert.equal(shadowrocketSubscription(direct),shadowrocketSubscription(configuration));
+});
 test('VLESS export preserves Reality/Vision and WSS data, unicode names and IPv6; unsupported transport fails closed',()=>{
  const nodes=[{name:'UK 🇬🇧',type:'vless',server:'2001:db8::1',port:443,uuid:'fixture-uuid',flow:'xtls-rprx-vision',servername:'sni.example','client-fingerprint':'chrome','reality-opts':{'public-key':'fixture-key','short-id':114514}},{name:'Relay',type:'vless',server:'gateway.example',port:443,uuid:'own-uuid',network:'ws',tls:true,servername:'gateway.example','ws-opts':{path:'/relay/v1?x=1',headers:{Host:'gateway.example'}}}];
  const raw=Buffer.from(shadowrocketSubscription(YAML.stringify({proxies:nodes})),'base64').toString(),[reality,ws]=raw.trim().split('\n').map(s=>new URL(s));assert.equal(reality.hostname,'[2001:db8::1]');assert.equal(reality.searchParams.get('sid'),'114514');assert.equal(reality.searchParams.get('flow'),'xtls-rprx-vision');assert.equal(decodeURIComponent(reality.hash.slice(1)),'UK 🇬🇧');assert.equal(ws.searchParams.get('type'),'ws');assert.equal(ws.searchParams.get('security'),'tls');assert.equal(ws.searchParams.get('path'),'/relay/v1?x=1');assert.equal(ws.searchParams.get('flow'),null);

@@ -2,6 +2,7 @@
 Description=Kenxu infrequent Jetson proxy connectivity checks
 After=network-online.target donson-access.service
 Wants=network-online.target
+PartOf=donson-access.service
 
 [Service]
 User=jetson

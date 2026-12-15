@@ -16,12 +16,27 @@ test('primary SG/US groups are separate from backups and display does not rename
  assert.equal(groupNodes([]).length,0);
 });
 
-test('US3 from another provider joins the primary US category without renaming routes or classifying backups as primary',()=>{
- const names=['Aether@US-家宽IPv6🇺🇸','Aether@US3🇺🇸','Azure@US2🇺🇸','UK@GUSecure2🇬🇧','Azure@SG3🇸🇬','China@US🇺🇸','Azure@US1🇺🇸'];
+test('US3 and USHome join the primary US category while backups keep their existing category',()=>{
+ const names=['Aether@US-家宽IPv6🇺🇸','Aether@US3🇺🇸','Azure@US2🇺🇸','UK@GUSecure2🇬🇧','Azure@SG3🇸🇬','China@US🇺🇸','Azure@US1🇺🇸','USHome'];
  const nodes=names.map((name,i)=>Object.freeze({id:String(i),name})),before=JSON.stringify(nodes),groups=groupNodes(nodes);
  assert.deepEqual(groups.map(g=>g.id),['sg','us','other']);
- assert.deepEqual(groups.find(g=>g.id==='us').nodes.map(n=>n.name),['Azure@US1🇺🇸','Azure@US2🇺🇸','Aether@US3🇺🇸']);
+ assert.deepEqual(groups.find(g=>g.id==='us').nodes.map(n=>n.name),['Azure@US1🇺🇸','Azure@US2🇺🇸','Aether@US3🇺🇸','USHome']);
  assert.deepEqual(nodePresentation(nodes[1],{kind:'direct'}),{label:'Aether@US3',country:'US',group:'us',order:3,kind:'direct'});
+ const home=nodePresentation(nodes[7],{kind:'direct'});
+ assert.equal(home.label,'USHome');
+ assert.equal(home.country,'US');
+ assert.equal(home.kind,'direct');
  for(const n of [nodes[0],nodes[5]])assert.equal(nodePresentation(n).group,'other');
  assert.equal(JSON.stringify(nodes),before);
+});
+
+test('region-prefixed subscription names retain the US and SG grouping',()=>{
+ const names=['US@AetherIPv6🇺🇸','SG@Azure3🇸🇬','US@HomeLA🇺🇸','US@Azure2🇺🇸','SG@Azure1🇸🇬','US@Aether🇺🇸','US@Backup🇺🇸','SG@Azure2🇸🇬','US@Azure1🇺🇸','UK@GUSecure2🇬🇧'];
+ const groups=groupNodes(names.map(name=>({name})));
+ assert.deepEqual(groups.map(g=>g.nodes.map(n=>n.name)),[
+  ['SG@Azure1🇸🇬','SG@Azure2🇸🇬','SG@Azure3🇸🇬'],
+  ['US@Azure1🇺🇸','US@Azure2🇺🇸','US@Aether🇺🇸','US@HomeLA🇺🇸'],
+  ['UK@GUSecure2🇬🇧','US@AetherIPv6🇺🇸','US@Backup🇺🇸'],
+ ]);
+ assert.equal(nodePresentation({name:'US@HomeLA'}).country,'US');
 });

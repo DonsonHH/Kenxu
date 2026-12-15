@@ -2,17 +2,26 @@ import YAML from 'yaml';
 import {createHash} from 'node:crypto';
 import {compatibleRule,ruleParts,BUILTIN_TARGETS,validateRules} from './rules.mjs';
 const builtin=new Set(BUILTIN_TARGETS);
-const idFor=name=>createHash('sha256').update(name).digest('hex').slice(0,24);
+const idFor=proxy=>proxy['kenxu-route-id']??createHash('sha256').update(proxy.name).digest('hex').slice(0,24);
 export function parseSource(text){
   if(typeof text!=='string'||Buffer.byteLength(text)>524288)throw Error('配置不能超过 512 KiB');
   const source=YAML.parse(text,{maxAliasCount:20,uniqueKeys:true});
   if(!source || !Array.isArray(source.proxies) || source.proxies.length<1 || source.proxies.length>200)throw Error('需要 1–200 个节点');
   if(source['proxy-providers'])throw Error('第一版不接受 proxy-providers，请提供显式节点');
-  const names=new Set();
+  const geosite=source['geox-url']?.geosite;
+  if(geosite!==undefined){
+    const url=typeof geosite==='string'?URL.parse(geosite):null;
+    if(!url||url.protocol!=='https:'||url.username||url.password)throw Error('GeoSite 数据库必须使用不含凭据的 HTTPS 地址');
+  }
+  const names=new Set(),routeIds=new Set();
   for(const p of source.proxies){
     if(!p||typeof p.name!=='string'||!p.name.trim()||p.name.length>100||/[,\x00-\x1f]/.test(p.name)||builtin.has(p.name)||names.has(p.name))throw Error('节点名称无效或重复');
     if(typeof p.type!=='string'||typeof p.server!=='string'||!Number.isInteger(p.port)||p.port<1||p.port>65535)throw Error('节点连接字段不完整');
     if(p['kenxu-user-hidden']!==undefined&&typeof p['kenxu-user-hidden']!=='boolean')throw Error('节点可见性必须为布尔值');
+    if(Object.hasOwn(p,'kenxu-route-id')&&(typeof p['kenxu-route-id']!=='string'||!/^[a-f0-9]{24}$/.test(p['kenxu-route-id'])))throw Error('线路标识无效');
+    const id=idFor(p);
+    if(routeIds.has(id))throw Error('线路标识重复');
+    routeIds.add(id);
     names.add(p.name);
   }
   if(source['proxy-groups']&&(!Array.isArray(source['proxy-groups'])||source['proxy-groups'].length>100))throw Error('策略组列表无效');
@@ -35,10 +44,10 @@ export function parseSource(text){
   validateRules(source.rules||[],source);
   return source;
 }
-export function inventory(source){return source.proxies.map(p=>({id:idFor(p.name),name:p.name,type:p.type,...(p['kenxu-user-hidden']?{userHidden:true}:{})}));}
+export function inventory(source){return source.proxies.map(p=>({id:idFor(p),name:p.name,type:p.type,...(p['kenxu-user-hidden']?{userHidden:true}:{})}));}
 function selectSource(source,allowed){
   const selected=new Set(allowed);
-  const proxies=source.proxies.filter(p=>selected.has(idFor(p.name)));
+  const proxies=source.proxies.filter(p=>selected.has(idFor(p)));
   const proxyNames=new Set(proxies.map(p=>p.name));
   for(const p of proxies)if(p['dialer-proxy']&&!proxyNames.has(p['dialer-proxy'])&&!builtin.has(p['dialer-proxy']))throw Error('所选节点依赖尚未授权的前置节点');
   const inputGroups=source['proxy-groups']||[];
@@ -56,7 +65,7 @@ function selectSource(source,allowed){
 export function ruleTargets(source,allowed){return [...selectSource(source,allowed).reachable];}
 export function generateConfig(source,allowed,groupAdditions=[]){
   if(groupAdditions.length){
-    const selected=new Set(allowed),nodes=new Set(source.proxies.filter(p=>selected.has(idFor(p.name))).map(p=>p.name));
+    const selected=new Set(allowed),nodes=new Set(source.proxies.filter(p=>selected.has(idFor(p))).map(p=>p.name));
     source={...source,'proxy-groups':(source['proxy-groups']||[]).map(group=>{
       if(group.type!=='select')return group;
       const extra=groupAdditions.find(row=>row.groupName===group.name)?.nodes||[];
@@ -71,10 +80,11 @@ export function generateConfig(source,allowed,groupAdditions=[]){
     if(!reachable.has(target))parts[targetIndex]='REJECT';
     return compatibleRule(parts.join(','));
   });
-  const clientProxies=structuredClone(proxies);for(const proxy of clientProxies)delete proxy['kenxu-user-hidden'];
+  const clientProxies=structuredClone(proxies);for(const proxy of clientProxies){delete proxy['kenxu-user-hidden'];delete proxy['kenxu-route-id'];}
   const result={'mixed-port':7890,'allow-lan':false,mode:'rule','log-level':'warning',proxies:clientProxies};
   // Do not publish controller secrets, local scripts or arbitrary top-level data.
   if(source.dns)result.dns=structuredClone(source.dns);
+  if(source['geox-url']?.geosite)result['geox-url']={geosite:source['geox-url'].geosite};
   if(source['rule-providers'])result['rule-providers']=structuredClone(source['rule-providers']);
   result['proxy-groups']=groups;
   result.rules=rules;

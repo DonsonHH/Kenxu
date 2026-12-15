@@ -7,10 +7,20 @@ export function enhancePasswords(root=document){
   const field=document.createElement('div');field.className='password-field';field.hidden=label.hidden;
   if(label.id){field.id=label.id;label.removeAttribute('id');}
   label.before(field);field.append(label);label.htmlFor=input.id;
-  const frame=document.createElement('div');frame.className='password-input';field.append(frame);frame.append(input);
+  const frame=document.createElement('div');frame.className='password-input';field.append(frame);
+  if(input.form.id==='login-form'&&window.portalIcon)frame.append(window.portalIcon('lock'));
+  frame.append(input);
   const button=document.createElement('button');button.type='button';button.className='quiet password-toggle';button.dataset.passwordToggle='';button.setAttribute('aria-controls',input.id);frame.append(button);
-  function hide(){input.type='password';button.textContent='显示';button.setAttribute('aria-label','显示'+name);button.setAttribute('aria-pressed','false');}
-  button.addEventListener('click',()=>{const visible=input.type==='password';input.type=visible?'text':'password';button.textContent=visible?'隐藏':'显示';button.setAttribute('aria-label',(visible?'隐藏':'显示')+name);button.setAttribute('aria-pressed',String(visible));});
-  input.form.addEventListener('reset',hide);hide();
+  function setVisible(visible){
+   input.type=visible?'text':'password';
+   const title=(visible?'隐藏':'显示')+name;
+   button.setAttribute('aria-label',title);
+   button.setAttribute('aria-pressed',String(visible));
+   button.title=title;
+   button.replaceChildren(window.portalIcon?.(visible?'eyeOff':'eye')||document.createTextNode(visible?'隐藏':'显示'));
+  }
+  button.addEventListener('click',()=>setVisible(input.type==='password'));
+  input.form.addEventListener('reset',()=>setVisible(false));
+  setVisible(false);
  }
 }

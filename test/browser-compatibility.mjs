@@ -22,12 +22,12 @@ try{
  store.meter.report(collector,{epoch:'compat-fixture',seq:1,at:Date.now(),revision:desired.revision,counters:desired.clients.map(client=>({email:client.email,up:2*1024**2,down:7*1024**2}))});
  const origins={};for(const role of ['user','admin']){let app;const server=http.createServer((req,res)=>app(req,res));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origins[role]='http://127.0.0.1:'+server.address().port;app=createApp({store,origin:origins[role],admin:role==='admin'});servers.push(server);}
  const candidates=[
-  {name:'edge',type:chromium,launch:{channel:process.env.PLAYWRIGHT_CHANNEL||'msedge'}},
+  {name:process.env.PLAYWRIGHT_CHANNEL||'edge',type:chromium,launch:{channel:process.env.PLAYWRIGHT_CHANNEL||'msedge'}},
   ...[['firefox',firefox,'PLAYWRIGHT_FIREFOX_EXECUTABLE'],['webkit',webkit,'PLAYWRIGHT_WEBKIT_EXECUTABLE']].map(([name,type,variable])=>{
    const executablePath=process.env[variable]||type.executablePath();return {name,type,launch:{executablePath},available:existsSync(executablePath)};
   }),
  ];
- const requested=new Set((process.env.PLAYWRIGHT_COMPAT_ENGINES||'edge,firefox,webkit').split(','));
+ const requested=new Set((process.env.PLAYWRIGHT_COMPAT_ENGINES||(process.env.PLAYWRIGHT_CHANNEL||'edge')+',firefox,webkit').split(','));
  for(const candidate of candidates.filter(candidate=>requested.has(candidate.name))){
   if(candidate.available===false){report.engines.push({engine:candidate.name,skipped:true,reason:'Matching installed engine not found; no download requested'});continue;}
   browser=await candidate.type.launch({headless:true,timeout:15000,...candidate.launch});

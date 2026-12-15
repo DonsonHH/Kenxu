@@ -1,4 +1,5 @@
 import YAML from 'yaml';
+import {hasUpstream} from './dialer-profile.mjs';
 export function stashConfiguration(configuration){
  const input=YAML.parse(configuration),result={proxies:input.proxies,'proxy-groups':input['proxy-groups'],rules:input.rules?.filter(rule=>!rule.startsWith('PROCESS-'))};
  if(!Array.isArray(result.proxies)||!result.proxies.length)throw Error('No authorized proxies');
@@ -12,8 +13,11 @@ export function stashConfiguration(configuration){
 export function shadowrocketSubscription(configuration){
  const proxies=YAML.parse(configuration)?.proxies;
  if(!Array.isArray(proxies)||!proxies.length)throw Error('No authorized proxies');
- const lines=proxies.map(p=>{
-  if(p.type!=='vless'||!['tcp','ws',undefined].includes(p.network)||typeof p.uuid!=='string'||p['dialer-proxy'])throw Error('Unsupported mobile transport');
+ // Standalone node links cannot carry the upstream reference of a chain.
+ const standalone=proxies.filter(proxy=>!hasUpstream(proxy));
+ if(!standalone.length)throw Error('No authorized standalone proxies');
+ const lines=standalone.map(p=>{
+  if(p.type!=='vless'||!['tcp','ws',undefined].includes(p.network)||typeof p.uuid!=='string')throw Error('Unsupported mobile transport');
   if(typeof p.server!=='string'||!p.server||/[\s/?#@]/.test(p.server)||!Number.isInteger(p.port)||p.port<1||p.port>65535)throw Error('Invalid mobile endpoint');
   const address=p.server.includes(':')&&!p.server.startsWith('[')?'['+p.server+']':p.server;
   const url=new URL('vless://'+encodeURIComponent(p.uuid)+'@'+address+':'+p.port);

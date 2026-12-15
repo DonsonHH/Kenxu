@@ -3,7 +3,7 @@ import {renderUsageOverview} from '/usage-detail.js';
 import {displayNodeName} from '/node-model.js';
 import {createButtonFeedback} from './button-feedback.js';
 import {openDialog,closeDialog} from './overlay-ui.js';
-export function createAdminUI({api,node,bytes,time,tell,reload,getState,getPanel,getIdentity}){
+export function createAdminUI({api,node,bytes,time,tell,reload,getState,getPanel,getIdentity,loadCharts}){
  const $=s=>document.querySelector(s);
  let settings=null,auditCursor=null,auditBusy=false,monitorBusy=false,monitorAt=0,generation=0,detailSequence=0;
  const settingsButton=$('#settings-form [type=submit]'),settingsFeedback=createButtonFeedback(settingsButton);
@@ -26,7 +26,10 @@ export function createAdminUI({api,node,bytes,time,tell,reload,getState,getPanel
  }
  async function loadMonitor(force=false){
   if(monitorBusy||!force&&Date.now()-monitorAt<(settings?.monitorRefreshSeconds||60)*1000)return;const requestGeneration=generation;monitorBusy=true;$('#monitor-status').textContent='读取监测中…';$('#monitor-refresh').disabled=true;
-  try{const data=await api('/api/admin/monitor');if(requestGeneration!==generation)return;window.portalCharts?.monitor(data);monitorAt=Date.now();$('#monitor-open').hidden=!data.sourceUrl;if(data.sourceUrl)$('#monitor-open').href=data.sourceUrl;
+  try{const data=await api('/api/admin/monitor');if(requestGeneration!==generation)return;loadCharts().then(()=>{
+    if(requestGeneration===generation)window.portalCharts?.monitor(data);
+   });
+   monitorAt=Date.now();$('#monitor-open').hidden=!data.sourceUrl;if(data.sourceUrl)$('#monitor-open').href=data.sourceUrl;
    $('#monitor-status').textContent=!data.configured?'请先配置监测站':data.available?'已读取 · '+time(data.fetchedAt):data.error||'监测暂不可用';
    $('#monitor-cards').replaceChildren(...data.servers.map(s=>{const card=node('div',undefined,'route-card monitor-card'),top=node('div',undefined,'route-top'),heading=node('div');heading.append(node('strong',displayNodeName(s.name),'route-title'),node('small',displayNodeName(s.region||''),'route-kind'));top.append(heading,node('span',data.stale?'缓存记录':s.online?'近期在线':'暂离线','chip '+(s.online&&!data.stale?'online':'pending')));card.append(top);const grid=node('div',undefined,'metric-grid');
     for(const [label,value]of [['CPU',s.cpu===null?'—':s.cpu.toFixed(1)+'%'],['内存',s.ram===null||s.ramTotal===null?'—':bytes(s.ram)+' / '+bytes(s.ramTotal)],['磁盘',s.disk===null||s.diskTotal===null?'—':bytes(s.disk)+' / '+bytes(s.diskTotal)],['运行时间',s.uptime===null?'—':Math.floor(s.uptime/86400)+'天 '+Math.floor(s.uptime%86400/3600)+'小时'],['入站速率',s.netIn===null?'—':bytes(s.netIn)+'/s'],['出站速率',s.netOut===null?'—':bytes(s.netOut)+'/s'],['本期主机上传',s.periodUp===null?'—':bytes(s.periodUp)],['本期主机下载',s.periodDown===null?'—':bytes(s.periodDown)]]){const cell=node('span',label);cell.append(node('strong',value));grid.append(cell);}card.append(grid,node('p','最近上报 · '+time(s.lastSeen),'fine'));return card;}));

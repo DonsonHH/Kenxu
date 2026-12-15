@@ -1,5 +1,6 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {inventory} from './config.mjs';
+import {createUsageRollup} from './usage-rollup.mjs';
 import {monthlyPeriod} from './policy.mjs';
 import {validateActivity} from './activity.mjs';
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -21,6 +22,7 @@ export function createMeter(store){
  `);
  for(const [name,type]of [['agent_id','TEXT'],['outbound_tag','TEXT'],['client_template','TEXT'],['direct_delivery','INTEGER NOT NULL DEFAULT 0'],['user_hidden','INTEGER NOT NULL DEFAULT 0']])if(!db.prepare('PRAGMA table_info(meter_nodes)').all().some(c=>c.name===name))db.exec(`ALTER TABLE meter_nodes ADD COLUMN ${name} ${type}`);
  db.exec('UPDATE meter_nodes SET agent_id=id WHERE agent_id IS NULL; CREATE INDEX IF NOT EXISTS meter_agent ON meter_nodes(agent_id);');
+ const rollup=createUsageRollup(db);
  const nodeById=id=>db.prepare('SELECT * FROM meter_nodes WHERE id=?').get(id);
  function credential(user,node){
   let c=db.prepare('SELECT * FROM meter_credentials WHERE user_id=? AND node_id=?').get(user.id,node.id);
@@ -48,9 +50,13 @@ export function createMeter(store){
    if(n.direct_delivery)return !n.enabled&&enrolled&&grants.has(n.proxy_id)?[p]:[];
    // Every managed route must have an individual enrollment. Never reveal
    // shared source credentials while a new node/user awaits provisioning.
-   if(!n.enabled||!enrolled)return [];
-   if(!grants.has(n.proxy_id)||!enrolled)return [p];
-   return [n.client_template?{name:p.name,type:'vless',...JSON.parse(n.client_template),uuid:credential(user,n).uuid}:{...p,uuid:credential(user,n).uuid,...(n.outbound_tag==='uk-gusecure2'?{udp:false}:{})}];
+   if(!n.enabled||!enrolled||!grants.has(n.proxy_id))return [];
+   const uuid=credential(user,n).uuid;
+   if(n.client_template){
+    const template=JSON.parse(n.client_template);
+    return [{...template,name:p.name,type:'vless',uuid,'kenxu-route-id':p['kenxu-route-id']}];
+   }
+   return [{...p,uuid,...(n.outbound_tag==='uk-gusecure2'?{udp:false}:{})}];
   });
   return s;
  }
@@ -95,13 +101,13 @@ export function createMeter(store){
   const data=db.prepare(`SELECT coalesce(sum(up),0) u,coalesce(sum(down),0) d,
    coalesce(sum(CASE WHEN at>=? AND at<? THEN up ELSE 0 END),0) du,coalesce(sum(CASE WHEN at>=? AND at<? THEN down ELSE 0 END),0) dd,
    coalesce(sum(CASE WHEN at>=? AND at<? THEN up ELSE 0 END),0) mu,coalesce(sum(CASE WHEN at>=? AND at<? THEN down ELSE 0 END),0) md
-   FROM usage_events WHERE ${[userId?'user_id=?':null,nodeId?'node_id=?':null].filter(Boolean).join(' AND ')||'1=1'}`).get(day,day+DAY,day,day+DAY,period.start,period.end,period.start,period.end,...[userId,nodeId].filter(Boolean));
+   FROM usage_summary WHERE ${[userId?'user_id=?':null,nodeId?'node_id=?':null].filter(Boolean).join(' AND ')||'1=1'}`).get(day,day+DAY,day,day+DAY,period.start,period.end,period.start,period.end,...[userId,nodeId].filter(Boolean));
   return {today:{up:data.du,down:data.dd},month:{up:data.mu,down:data.md},total:{up:data.u,down:data.d},period};
  }
  function daily(userId,nodeId){
   const now=Date.now(),local=new Date(now+8*3600000),today=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-8*3600000,start=today-29*DAY;
   const filter=[userId?'user_id=?':null,nodeId?'node_id=?':null].filter(Boolean).join(' AND ');
-  const rows=new Map(db.prepare(`SELECT strftime('%Y-%m-%d',at/1000,'unixepoch','+8 hours') date,sum(up) up,sum(down) down FROM usage_events WHERE ${filter?filter+' AND ':''}at>=? AND at<? GROUP BY date`).all(...[userId,nodeId].filter(Boolean),start,today+DAY).map(r=>[r.date,r]));
+  const rows=new Map(db.prepare(`SELECT strftime('%Y-%m-%d',at/1000,'unixepoch','+8 hours') date,sum(up) up,sum(down) down FROM usage_summary WHERE ${filter?filter+' AND ':''}at>=? AND at<? GROUP BY date`).all(...[userId,nodeId].filter(Boolean),start,today+DAY).map(r=>[r.date,r]));
   return Array.from({length:30},(_,i)=>{const date=new Date(start+i*DAY+8*3600000).toISOString().slice(0,10);return rows.get(date)||{date,up:0,down:0};});
  }
  function usage(userId,revisions=new Map(),{includeHidden=true}={}){
@@ -113,7 +119,7 @@ export function createMeter(store){
   return {...amounts,daily:daily(userId),allowance:{bytes:store.displayBytes(user),enforced:false},routes,timezone:'Asia/Shanghai',coverage:'受管入口上传与下载合计；不含 DIRECT、旧共享凭据与绕过入口的连接',sampleIntervalSeconds:15,uiRefreshIntervalSeconds:store.getSettings().uiRefreshSeconds};
  }
  return {
-  desired,overrideSource,report,usage,totals,
+  desired,overrideSource,report,usage,totals,rollup,
   retireUserCredentials(userId){const user=store.getUser(userId);if(!user||user.role!=='user'||user.enabled)throw Error('Only disabled ordinary-user credentials may be retired');return db.prepare('INSERT OR IGNORE INTO meter_retired_identities(agent_id,email,retired_at) SELECT n.agent_id,c.email,? FROM meter_credentials c JOIN meter_nodes n ON n.id=c.node_id WHERE c.user_id=?').run(Date.now(),userId).changes;},
   // A retired logical route can be the original physical-agent registration.
   // Its token may serve surviving enabled siblings, never the retired route.

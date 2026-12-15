@@ -13,6 +13,16 @@ const servers=[
 ];
 const closeRelay=attachRelay(servers[0],{requireHttps:new URL(origin).protocol==='https:',trustCloudflare:new URL(origin).protocol==='https:'});
 store.aiStatus.start();
+// Keep writes short even when the first release has years of history to fold.
+let rollupTimer;
+function compactUsage(){
+ let retrySoon=false;
+ try{retrySoon=store.meter.rollup()===10000;}
+ catch{console.warn('Usage summary deferred. Recent usage remains available from the ledger.');}
+ rollupTimer=setTimeout(compactUsage,retrySoon?50:60000);
+ rollupTimer.unref();
+}
+compactUsage();
 const auditMaintenance=setInterval(()=>{store.pruneAudit();store.activity.prune();store.ipLocation.prune();store.flows.prune();},3600000);auditMaintenance.unref();
 let closing=false;
-for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{if(closing)return;closing=true;clearInterval(auditMaintenance);closeRelay();void store.aiStatus.stop().finally(()=>{let remaining=servers.length;for(const s of servers)s.close(()=>{if(--remaining===0){store.close();process.exit(0);}});});setTimeout(()=>process.exit(1),5000).unref();});
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{if(closing)return;closing=true;clearTimeout(rollupTimer);clearInterval(auditMaintenance);closeRelay();void store.aiStatus.stop().finally(()=>{let remaining=servers.length;for(const s of servers)s.close(()=>{if(--remaining===0){store.close();process.exit(0);}});});setTimeout(()=>process.exit(1),5000).unref();});

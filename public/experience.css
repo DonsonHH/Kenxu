@@ -18,30 +18,6 @@ body:not(.guest) footer{padding-inline:clamp(20px,2.4vw,56px)}
 @media(min-width:1400px){.user-shell #node-list{grid-template-columns:repeat(6,minmax(0,1fr))}.user-shell #node-list .node-group{grid-column:span var(--node-span-wide)}.user-shell #node-list .route-grid{grid-template-columns:repeat(var(--node-span-wide),minmax(0,1fr))}.user-shell #node-list .node-group-heading{gap:6px}.user-shell #node-list .node-group-heading h3{font-size:13px}.user-shell #node-list .node-group-heading .badge{font-size:10px}.user-shell #node-list .route-kind{font-size:10px}.user-shell #node-list .node-identity{gap:6px;min-height:44px;align-content:flex-start;align-items:flex-start}}
 @media(max-width:760px){.user-shell #node-list{display:block}.user-shell #node-list .node-group{margin-bottom:22px}.user-shell #node-list .route-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}.user-shell #node-list .route-card{padding:18px}}
 
-/* Static, code-native decoration: no image downloads, continuous animation,
-   mouse tracking, or invented connection/availability indicators. */
-body.user-shell{isolation:isolate}
-body.user-shell::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 92% 8%,#65afcf13,transparent 47%),radial-gradient(ellipse at 30% 86%,#6c7dc410,transparent 42%),linear-gradient(135deg,#5f9ca305,transparent 60%)}
-body.user-shell.guest::before{background:radial-gradient(ellipse at 17% 37%,#4fafa825,transparent 42%),radial-gradient(ellipse at 84% 74%,#748ecd1c,transparent 44%),linear-gradient(115deg,#edf6f640,#f3f6fb20)}
-html[data-theme=dark] body.user-shell::before{background:radial-gradient(ellipse at 92% 8%,#2567772b,transparent 47%),radial-gradient(ellipse at 30% 90%,#31375b24,transparent 42%)}
-html[data-theme=dark] body.user-shell.guest::before{background:radial-gradient(ellipse at 20% 40%,#286e733a,transparent 47%),radial-gradient(ellipse at 90% 68%,#3d407230,transparent 45%)}
-.user-shell.guest main{max-width:1280px;padding:30px clamp(24px,4vw,64px)}
-.user-shell .login-layout{gap:clamp(32px,5vw,96px);grid-template-columns:1.2fr 1fr;min-height:calc(100svh - 180px)}
-.user-shell .login-card{border-radius:18px;padding:32px;border:1px solid var(--line);box-shadow:0 16px 60px #183d5010}
-.user-shell .login-card h2{font-size:24px;margin-bottom:10px}.user-shell .login-card .primary{width:100%;min-height:48px;margin-top:12px}.user-shell .login-card form>label{margin-block:22px}
-#login-scene{position:relative;height:190px;max-width:480px;margin:20px 0;color:#438f9866}
-#login-scene svg{width:100%;height:100%;overflow:visible;stroke-width:1}
-.scene-core{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:82px;height:82px;border:1px solid #529a9d35;border-radius:24px;display:grid;place-items:center;background:var(--surface,#fff);box-shadow:0 12px 35px #215a7020}.scene-core img{display:block}
-.scene-caption{position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-size:9px;letter-spacing:2px;color:var(--muted);white-space:nowrap}
-.admin-shell #login-scene{display:none}
-.user-shell .subscription-card::after{content:'';position:absolute;right:-90px;top:-120px;width:420px;height:420px;border:1px solid #ffffff16;border-radius:50%;box-shadow:0 0 0 45px #ffffff04,0 0 0 100px #ffffff03;pointer-events:none}
-.user-shell .subscription-card>*{position:relative;z-index:1}
-.user-shell[data-input=keyboard] :is(button,.button):active{transform:none}.user-shell[data-input=keyboard] :is(button,.button){transition:none}
-@media(hover:hover) and (pointer:fine){.user-shell .shortcut-list button:hover .icon:first-child{transform:translateY(-2px)}.user-shell .shortcut-list .icon{transition:transform 120ms var(--ease-out)}}
-@media(min-width:1920px){.user-shell .welcome h2{font-size:28px}.user-shell .plan-numbers strong{font-size:48px}}
-@media(max-width:850px){.user-shell .login-layout{grid-template-columns:1fr;gap:24px;max-width:560px;margin-inline:auto;min-height:auto}.user-shell .intro{max-width:none}.user-shell #login-scene{height:150px;margin-block:12px}.user-shell .intro h1{font-size:36px}.user-shell .login-card{padding:26px}}
-@media(max-width:540px){.user-shell.guest main{padding:22px 20px 32px}.user-shell #login-scene{height:120px}.scene-core{width:58px;height:58px;border-radius:18px}.scene-core img{width:38px;height:38px}.scene-caption{font-size:8px;letter-spacing:1.5px}.user-shell .intro h1{font-size:32px}.user-shell .login-card :is(input,select){font-size:16px}}
-@media(prefers-reduced-motion:reduce){.user-shell .shortcut-list .icon{transition:none!important;transform:none!important}.user-shell :is(button,.button):active{transform:none!important}}
 #subscription-help{font-size:14px;line-height:1.85;max-width:86ch;margin-block:18px}.user-shell .connection-summary{justify-content:flex-end;padding-top:0}.user-shell .ai-page-toolbar{justify-content:flex-end;margin-bottom:18px}
 .user-shell .profile-card dl>div{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:baseline;gap:24px}.user-shell .profile-card dt{min-width:0;line-height:1.8}.user-shell .profile-card dd{min-width:0;line-height:1.8}.user-shell .profile-card .last-use-value{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap}.profile-card .last-use-value>span{min-width:0;overflow-wrap:anywhere}
 .node-check-history{margin-top:10px}.status-strip-caption,.status-strip-legend{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--muted);line-height:1.6}.status-strip-legend{justify-content:flex-start;gap:10px;flex-wrap:wrap}.status-strip-legend>span{display:inline-flex;align-items:center;gap:4px}.status-strip-legend i{width:6px;height:6px;border-radius:2px;background:var(--line)}.status-strip-legend .normal{background:#8ed5b7}.status-strip-legend .failed{background:#e9a09b}.status-strip-legend .pending{background:#d8e3e7}.node-check-history .status-strip{margin:7px 0}

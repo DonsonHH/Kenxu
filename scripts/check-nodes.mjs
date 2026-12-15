@@ -10,7 +10,16 @@ for(const sig of ['SIGTERM','SIGINT'])process.on(sig,()=>{stopping=true;});
 try{
  do{
   const source=store.source(),ids=store.inventory(),started=Date.now();let normal=0,checked=0;
-  for(const proxy of source?.proxies||[]){if(stopping)break;const id=ids.find(n=>n.name===proxy.name).id;const result=await probeNode(proxy,{directory:dir});store.health.record(id,proxy,result);checked++;if(result.status==='normal')normal++;}
+  const proxies=source?.proxies||[],byName=new Map(proxies.map(proxy=>[proxy.name,proxy]));
+  for(const proxy of proxies){
+   if(stopping)break;
+   const id=ids.find(node=>node.name===proxy.name).id;
+   const front=byName.get(proxy['dialer-proxy']);
+   const result=await probeNode(proxy,{directory:dir,front});
+   store.health.record(id,proxy,result,front);
+   checked++;
+   if(result.status==='normal')normal++;
+  }
   console.log(JSON.stringify({checked,normal,cycleMs:Date.now()-started}));
   if(process.argv.includes('--once'))break;
   const next=Date.now()+store.getSettings().healthCheckMinutes*60000;while(!stopping&&Date.now()<next)await new Promise(r=>setTimeout(r,1000));

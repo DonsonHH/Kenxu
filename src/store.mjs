@@ -14,6 +14,7 @@ import {createAIStatus} from './ai-status.mjs';
 import {DEFAULT_SETTINGS,validateSettings,invalid} from './settings.mjs';
 import {validateRules,BUILTIN_TARGETS,effectiveRules,ruleParts} from './rules.mjs';
 import {retireSourceNode} from './retirement.mjs';
+import {applyDialerProfile,dialerProfileKey} from './dialer-profile.mjs';
 const scrypt=promisify(rawScrypt);
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const safeEqual=(a,b)=>Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
@@ -191,13 +192,30 @@ export function openStore(directory){
   async setPassword(id,password){validatePassword(password);const value=await passwordHash(password);db.prepare('UPDATE users SET password=?,must_change=0 WHERE id=?').run(value,id);db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);rotate(id);},
   requirePasswordChange:id=>db.prepare('UPDATE users SET must_change=1 WHERE id=?').run(id),
   setAccess:(id,enabled,grants)=>updateUser(id,{enabled,grants}),
-  importSource(text){parseSource(text);db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('source',text);},
+  importSource(text){
+   const next=parseSource(text),current=source();
+   const prior=new Map((current?inventory(current):[]).map(n=>[n.name,n.id]));
+   const pinned=new Set(current?.proxies.filter(p=>p['kenxu-route-id']).map(p=>p.name));
+   let retained=false;
+   for(const p of next.proxies){
+    const id=prior.get(p.name);
+    if(!id)continue;
+    if(p['kenxu-route-id']!==undefined&&p['kenxu-route-id']!==id)throw invalid('现有线路标识不能重新分配');
+    if(p['kenxu-route-id']===undefined&&pinned.has(p.name)){p['kenxu-route-id']=id;retained=true;}
+   }
+   if(retained){text=YAML.stringify(next);parseSource(text);}
+   db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('source',text);
+  },
   session(id){db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);const token=randomBytes(32).toString('base64url'),csrf=randomBytes(24).toString('base64url');db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(hash(token),id,csrf,Date.now()+getSettings().sessionHours*3600000);return {token,csrf};},
   authenticate(token){if(typeof token!=='string'||token.length>128)return null;const u=db.prepare('SELECT users.*,sessions.csrf FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>? AND enabled=1').get(hash(token),Date.now());return isActive(u)?u:null;},
   logout:token=>{if(token)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token));},
   subscription,rotate,
   subscriptionUser(token){if(typeof token!=='string'||token.length>128)return null;const id=token.split('.')[0],u=getUser(id);return isActive(u)&&!u.must_change&&safeEqual(token,subscription(u))?u:null;},
-  config(u){const s=source();if(!s)throw Error('管理员尚未导入配置');s.rules=effectiveRules(s.rules||[],ruleProfile(u.id));return generateConfig(store.meter.overrideSource(s,u),JSON.parse(u.grants),groupAdditions(u.id));},
+  config(u,format){const s=source();if(!s)throw Error('管理员尚未导入配置');s.rules=effectiveRules(s.rules||[],ruleProfile(u.id));
+   const raw=generateConfig(store.meter.overrideSource(s,u),JSON.parse(u.grants),groupAdditions(u.id));
+   if(format!==undefined||u.role!=='user')return raw;
+   return applyDialerProfile(raw,db.prepare('SELECT value FROM settings WHERE key=?').get(dialerProfileKey(u.id))?.value);
+  },
  };
  store.activity=createActivity(store);
  store.ipLocation=createIpLocation(store);

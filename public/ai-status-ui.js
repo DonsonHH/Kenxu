@@ -1,7 +1,7 @@
 import {officialEventDays} from './ai-status-model.js';
 const STATUS={operational:'官方正常','no-incident':'未报告进行中故障',degraded:'官方有事件',outage:'官方报告中断',maintenance:'官方维护中',unknown:'状态未知'};
 const DAY_STATUS={unreported:'未报告异常',degraded:'官方事件／状态异常',outage:'官方报告中断',maintenance:'官方维护',unknown:'记录不可用'};
-const PHASE={investigating:'调查中',identified:'已定位',monitoring:'观察中',mitigated:'已缓解',update:'进展更新',resolved:'已恢复',postmortem:'复盘',scheduled:'计划维护',in_progress:'维护中',verifying:'验证中',completed:'维护完成',unknown:'阶段未知'};
+const PHASE={active:'进行中',investigating:'调查中',identified:'已定位',monitoring:'观察中',mitigated:'已缓解',update:'进展更新',resolved:'已恢复',postmortem:'复盘',scheduled:'计划维护',in_progress:'维护中',verifying:'验证中',completed:'维护完成',unknown:'阶段未知'};
 const closed=new Set(['resolved','postmortem','completed']);
 const MARKS={openai:'/providers/openai.svg',claude:'/providers/claude.svg',gemini:'/providers/gemini.svg',grok:'/providers/grok.svg'};
 export function createAIStatusUI({api,node,getIdentity,getPanel}){
@@ -32,10 +32,36 @@ export function createAIStatusUI({api,node,getIdentity,getPanel}){
  }
  function renderRecords(){
   if(!data)return;const selected=$('ai-provider-filter').value,date=$('ai-day-filter').value,phase=$('ai-phase-filter').value,providers=data.providers.filter(p=>selected==='all'||p.id===selected);
+  const focused=document.activeElement?.closest('#ai-history [data-event-day]');
+  $('ai-day-readout').hidden=true;
   $('ai-history').replaceChildren(...providers.map(p=>{
-   const days=officialEventDays(p,data.checkedAt),row=node('div',undefined,'ai-history-row'),title=node('strong',p.name),bars=node('div',undefined,'ai-history-bars');bars.setAttribute('role','img');bars.setAttribute('aria-label',p.name+' 近 30 天官方记录：'+days.filter(d=>d.incidents).length+' 天有事件，'+days.filter(d=>d.status==='unreported').length+' 天未报告异常，'+days.filter(d=>d.status==='unknown').length+' 天记录不可用。未报告异常不等于本站全天采样正常。');
-   for(const d of days){const bar=node('span',undefined,'ai-history-bar '+d.status);bar.title=d.date+' · '+DAY_STATUS[d.status]+' · '+d.incidents+' 项事件';bar.setAttribute('aria-hidden','true');bars.append(bar);}row.append(title,bars);return row;
+   const days=officialEventDays(p,data.checkedAt);
+   const row=node('div',undefined,'ai-history-row'),title=node('strong',p.name),bars=node('div',undefined,'ai-history-bars');
+   bars.setAttribute('role','group');
+   bars.setAttribute('aria-label',p.name+' 近 30 天官方记录，'+days.filter(d=>d.incidents).length+' 天有事件。用方向键选择日期，回车筛选。');
+   const activeDay=days.find(day=>day.date===date)?.date||days.at(-1)?.date;
+   for(const day of days){
+    const bar=node('button',undefined,'ai-history-bar '+day.status);
+    bar.type='button';
+    bar.dataset.eventDay=day.date;
+    bar.dataset.provider=p.id;
+    bar.tabIndex=day.date===activeDay?0:-1;
+    bar.title=p.name+' · '+day.date+' · '+DAY_STATUS[day.status]+' · '+day.incidents+' 项事件';
+    bar.setAttribute('aria-label',bar.title);
+    bar.setAttribute('aria-pressed',String(day.date===date&&selected===p.id));
+    bars.append(bar);
+   }
+   row.append(title,bars);
+   return row;
   }));
+  if(focused){
+   const replacement=[...$('ai-history').querySelectorAll('[data-event-day]')].find(bar=>
+    bar.dataset.provider===focused.dataset.provider&&bar.dataset.eventDay===focused.dataset.eventDay);
+   if(replacement){
+    setDayFocus(replacement);
+    replacement.focus({preventScroll:true});
+   }
+  }
   $('ai-history-table').replaceChildren(...providers.flatMap(p=>[...p.history].reverse().map(d=>{const tr=node('tr');for(const value of [p.name,d.date,STATUS[d.status],d.samples+' 次',d.incidents+' 项'])tr.append(node('td',value));return tr;})));
   let incidents=providers.flatMap(p=>p.incidents.map(i=>({...i,provider:p})));
   if(phase==='ongoing')incidents=incidents.filter(i=>i.active&&i.provider.available);else if(phase==='resolved')incidents=incidents.filter(i=>closed.has(i.status));
@@ -68,8 +94,44 @@ export function createAIStatusUI({api,node,getIdentity,getPanel}){
   }}
   finally{if(valid())busy=false;}})();task=operation;return operation;
  }
+ const readout=$('ai-day-readout');
+ function describeDay(event){
+  const bar=event.target.closest('[data-event-day]');
+  if(!bar)return;
+  readout.textContent=bar.title;
+  readout.hidden=false;
+ }
+ function hideReadout(){readout.hidden=true;}
+ $('ai-history').addEventListener('pointerover',describeDay);
+ $('ai-history').addEventListener('focusin',describeDay);
+ $('ai-history').addEventListener('pointerleave',hideReadout);
+ $('ai-history').addEventListener('focusout',hideReadout);
+ function setDayFocus(target){
+  for(const bar of target.parentElement.children)bar.tabIndex=bar===target?0:-1;
+ }
+ $('ai-history').addEventListener('keydown',event=>{
+  const bar=event.target.closest('[data-event-day]');
+  if(!bar||event.altKey||event.metaKey||event.ctrlKey||event.shiftKey)return;
+  const next={ArrowLeft:bar.previousElementSibling,ArrowRight:bar.nextElementSibling,
+   Home:bar.parentElement.firstElementChild,End:bar.parentElement.lastElementChild}[event.key];
+  if(!(next instanceof HTMLElement))return;
+  event.preventDefault();
+  setDayFocus(next);
+  next.focus({preventScroll:true});
+ });
+ $('ai-history').addEventListener('click',event=>{
+  const bar=event.target.closest('[data-event-day]');
+  if(!bar)return;
+  const clear=bar.getAttribute('aria-pressed')==='true';
+  $('ai-provider-filter').value=clear?'all':bar.dataset.provider;
+  $('ai-day-filter').value=clear?'':bar.dataset.eventDay;
+  $('ai-phase-filter').value='all';
+  limit=8;
+  renderRecords();
+  if(event.detail>0)$('ai-event-count').scrollIntoView({block:'nearest',behavior:'instant'});
+ });
  for(const id of ['ai-provider-filter','ai-phase-filter','ai-day-filter'])$(id).onchange=()=>{limit=8;renderRecords();};
  $('ai-clear-filter').onclick=()=>{$('ai-provider-filter').value='all';$('ai-phase-filter').value='all';$('ai-day-filter').value='';limit=8;renderRecords();};
  $('ai-more').onclick=()=>{limit+=8;renderRecords();};
- return {async refresh(){const error=await load({force:true});if(error)throw error;},onPanel(id){if(id==='ai-status')return load();generation++;busy=false;},reset(){generation++;busy=false;lastRead=0;data=null;signature='';limit=8;for(const id of ['ai-providers','ai-history','ai-history-table','ai-incidents'])$(id).replaceChildren();for(const id of ['ai-sync','ai-event-count','ai-overview-known'])$(id).textContent='';$('ai-overview-title').textContent='正在读取官方状态';$('ai-provider-filter').value='all';$('ai-phase-filter').value='all';$('ai-day-filter').value='';$('ai-more').hidden=true;$('ai-events-empty').hidden=true;}};
+ return {async refresh(){const error=await load({force:true});if(error)throw error;},onPanel(id){if(id==='ai-status')return load();generation++;busy=false;},reset(){readout.hidden=true;readout.textContent='';generation++;busy=false;lastRead=0;data=null;signature='';limit=8;for(const id of ['ai-providers','ai-history','ai-history-table','ai-incidents'])$(id).replaceChildren();for(const id of ['ai-sync','ai-event-count','ai-overview-known'])$(id).textContent='';$('ai-overview-title').textContent='正在读取官方状态';$('ai-provider-filter').value='all';$('ai-phase-filter').value='all';$('ai-day-filter').value='';$('ai-more').hidden=true;$('ai-events-empty').hidden=true;}};
 }

@@ -2,7 +2,7 @@
   "name": "kenxu",
   "private": true,
   "type": "module",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -20,14 +20,14 @@
   "dependencies": {
     "chart.js": "4.5.1",
     "express": "5.2.1",
-    "fast-xml-parser": "5.11.2",
+    "fast-xml-parser": "5.12.1",
     "lucide": "1.49.0",
     "maxmind": "4.3.24",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "sonner": "2.0.8",
     "tldts": "7.4.18",
-    "undici": "7.30.0",
+    "undici": "7.30.5",
     "yaml": "2.9.1"
   },
   "devDependencies": {

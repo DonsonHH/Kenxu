@@ -26,6 +26,19 @@ test('announcement suppression expires at 24 hours and is isolated by account an
  values.set('kenxu-announcement:'+JSON.stringify(['alice','release','1']),'Infinity');assert.equal(announcementSnoozed(storage,'alice',notice,now),false);
 });
 
+test('download and residential guidance follows available routes and keeps the US3 notice',()=>{
+ const home={name:'US@AetherIPv6🇺🇸'},us3={name:'US@Aether🇺🇸'};
+ const notices=userAnnouncements([us3,home]);
+ assert.deepEqual(notices.map(n=>n.id),['us-route-usage','us3-launch']);
+ assert.match(notices[0].title,/美国线路怎么选/);
+ assert.match(notices[0].message,/大文件.*US@Aether🇺🇸/);
+ assert.match(notices[0].message,/家宽.*US@AetherIPv6🇺🇸/);
+ assert.equal(notices[1].quota,'2 TB / 月');
+ assert.match(notices[1].steps.join(' '),/US@Aether🇺🇸/);
+ assert.deepEqual(userAnnouncements([us3]).map(n=>n.id),['us3-launch']);
+ assert.deepEqual(userAnnouncements([{name:'US@HomeLA🇺🇸'}]),[]);
+});
+
 test('US3 notice describes shared native capacity and is restricted to ready, authorized users',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'kenxu-announcement-api-')),store=openStore(dir),servers=[];
  try{

@@ -38,7 +38,7 @@ export function createApp({store,origin,subscriptionOrigin=origin,admin=false,mo
     if(['GET','HEAD'].includes(req.method)&&!sensitiveDownload&&!req.headers.authorization)return res.redirect(308,origin+(req.originalUrl.startsWith('/')?req.originalUrl:'/'));
     return res.status(403).json({error:'请使用 HTTPS 安全入口，刷新页面后重试',code:'INSECURE_ORIGIN'});
   }
-  const machineReport=req.method==='POST'&&['/api/meter/report','/api/meter/flows','/api/meter/flows/heartbeat'].includes(req.path);
+  const machineReport=req.method==='POST'&&['/api/meter/report','/api/meter/flows','/api/meter/flows/batch','/api/meter/flows/heartbeat'].includes(req.path);
   if(!machineReport&&!['GET','HEAD'].includes(req.method)&&req.headers.origin!==origin)return res.status(403).json({error:'请求来源不匹配，请从本站正确入口打开并刷新页面',code:'ORIGIN_MISMATCH'});
   next();
  });
@@ -47,7 +47,7 @@ export function createApp({store,origin,subscriptionOrigin=origin,admin=false,mo
  app.get('/api/interface',(_req,res)=>res.json({adminInterface:admin,title:admin?store.getSettings().adminTitle:store.getSettings().siteName,version:VERSION,policy:store.publicPolicy()}));
  const sendConfig=(res,user,format)=>{
   if(format!==undefined&&!['shadowrocket','stash'].includes(format))return res.status(400).json({error:'不支持的订阅格式'});
-  const configuration=store.config(user),month=store.meter.totals(user.id).month;
+  const configuration=store.config(user,format),month=store.meter.totals(user.id).month;
   const mobile=format==='shadowrocket',body=mobile?shadowrocketSubscription(configuration):format==='stash'?stashConfiguration(configuration):configuration;
   res.set({'Content-Type':mobile?'text/plain; charset=utf-8':'text/yaml; charset=utf-8','Content-Disposition':'attachment; filename='+(mobile?'Kenxu.txt':'Kenxu.yaml'),
    'Profile-Title':'Kenxu',
@@ -69,6 +69,7 @@ export function createApp({store,origin,subscriptionOrigin=origin,admin=false,mo
  app.get('/api/meter/desired',(req,res)=>res.json(store.meter.desired(req.meterNode)));
  app.post('/api/meter/report',(req,res)=>{try{res.json(store.meter.report(req.meterNode,req.body));}catch{res.status(409).json({error:'计量报告无效或顺序冲突'});}});
  app.post('/api/meter/flows',(req,res)=>{try{res.json(store.flows.report(req.meterNode,req.body));}catch{res.status(409).json({error:'连接观测无效或顺序冲突'});}});
+ app.post('/api/meter/flows/batch',(req,res)=>{try{res.json(store.flows.reportBatch(req.meterNode,req.body));}catch{res.status(409).json({error:'连接观测无效或顺序冲突'});}});
  app.post('/api/meter/flows/heartbeat',(req,res)=>{try{res.json(store.flows.heartbeat(req.meterNode,req.body));}catch{res.status(409).json({error:'连接观测状态无效'});}});
  app.use('/api/meter',(_req,res)=>res.status(404).json({error:'接口不存在'}));
  // Bearer subscription links are intentionally usable by clients without cookies.

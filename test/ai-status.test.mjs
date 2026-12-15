@@ -82,6 +82,41 @@ test('an invalid or off-site RSS feed cannot manufacture a healthy Grok status o
   assert.throws(()=>createAIStatus(store,{proxyUrl:'http://attacker.example:8080'}),/loopback/);
  }finally{store.close();await rm(dir,{recursive:true,force:true});}
 });
+test('Grok ACTIVE RSS reports an ongoing event using its latest official update',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'ai-status-grok-active-')),store=openStore(dir);
+ const published=Date.UTC(2026,10,19,16,1,13),updated=Date.UTC(2026,10,19,21,34,38),ended=Date.UTC(2026,10,20,14,10,0);
+ let clock=Date.UTC(2026,10,20,14,5,0),lifecycle='ACTIVE';
+ const when=at=>new Date(at).toUTCString();
+ const update=(at,phase,body)=>'<div><p><strong>'+when(at)+'</strong></p><h3>'+phase+'</h3><p>'+body+'</p></div>';
+ try{
+  const fetcher=async url=>url==='https://status.x.ai/feed.xml'?response(rss([{
+   title:'[Third-party Model Providers] Degraded upstream model',
+   url:'https://status.x.ai/third-party-models/fixture',at:when(published),
+   body:'<h3>Status: '+lifecycle+'</h3><p>Severity: info</p>'+
+    (lifecycle==='RESOLVED'?'<p>Resolved: '+when(ended)+'</p>':'')+
+    '<hr /><h4>Updates:</h4>'+
+    (lifecycle==='RESOLVED'?update(ended,'Resolved','Service restored.'):'')+
+    update(updated,'Investigating','An upstream model returns intermittent errors.')+
+    update(published,'Investigating','Initial investigation.'),
+  }])):new Response('',{status:503});
+  const monitor=createAIStatus(store,{fetcher,now:()=>clock});
+  let grok=(await monitor.refresh()).providers.find(p=>p.id==='grok');
+  assert.equal(grok.status,'degraded');
+  assert.equal(grok.available,true);
+  assert.equal(grok.incidents[0].active,true);
+  assert.equal(grok.incidents[0].status,'investigating');
+  assert.equal(grok.incidents[0].startedAt,published);
+  assert.equal(grok.incidents[0].updatedAt,updated);
+  assert.match(grok.incidents[0].updates[0].body,/intermittent errors/);
+  assert.equal(grok.history.at(-1).incidents,1);
+  lifecycle='RESOLVED';clock=ended+300001;
+  grok=(await monitor.refresh()).providers.find(p=>p.id==='grok');
+  assert.equal(grok.status,'no-incident');
+  assert.equal(grok.incidents[0].active,false);
+  assert.equal(grok.incidents[0].endedAt,ended);
+  assert.equal(grok.incidents[0].updates[0].status,'resolved');
+ }finally{store.close();await rm(dir,{recursive:true,force:true});}
+});
 test('a partially malformed RSS feed is unknown even when it also contains a valid recovered event',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'ai-status-mixed-feed-')),store=openStore(dir),clock=Date.UTC(2026,9,16,4);
  try{
@@ -95,7 +130,7 @@ test('a partially malformed RSS feed is unknown even when it also contains a val
 test('scheduled collection continues without any visitor and stops cleanly on shutdown',async t=>{
  t.mock.timers.enable({apis:['setInterval']});const dir=await mkdtemp(path.join(tmpdir(),'ai-status-schedule-')),store=openStore(dir),started=Date.UTC(2026,9,16,4);let clock=started,calls=0;
  const monitor=createAIStatus(store,{now:()=>clock,fetcher:async()=>{calls++;clock+=1000;return new Response('',{status:503});}});
- try{monitor.start();await monitor.refresh();assert.equal(calls,4);clock=started+300000;t.mock.timers.tick(300000);await monitor.refresh();assert.equal(calls,8,'Network completion time must not make the next scheduled cycle skip its five-minute turn');await monitor.stop();clock+=300000;t.mock.timers.tick(300000);assert.equal(calls,8);}
+ try{monitor.start();await monitor.refresh();assert.equal(calls,5,'Four primary feeds and one bounded Claude failover');clock=started+300000;t.mock.timers.tick(300000);await monitor.refresh();assert.equal(calls,10,'Network completion time must not make the next scheduled cycle skip its five-minute turn');await monitor.stop();clock+=300000;t.mock.timers.tick(300000);assert.equal(calls,10);}
  finally{await monitor.stop();store.close();await rm(dir,{recursive:true,force:true});}
 });
 test('ongoing official events span through today; observed outages are not diluted by a historical event marker',async()=>{
@@ -138,4 +173,86 @@ test('Gemini uses only the anonymous AI Studio incident source; Grok uses offici
   assert.equal(grok.status,'no-incident');assert.equal(grok.incidents[0].status,'resolved');assert.ok(grok.history.slice(0,20).every(d=>d.status==='unknown'),'Never invent healthy historical days before local monitoring');assert.ok(!JSON.stringify(data).includes('AIza'));
   assert.ok(calls.every(c=>!c.url.includes('workspace')&&!c.url.includes('status.cloud.google.com')));
  }finally{store.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('a malformed Grok recovery or update time preserves the last valid incident as stale',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'grok-time-')),store=openStore(dir);
+ let clock=Date.UTC(2026,10,20,15),body='<h3>Status: ACTIVE</h3>';
+ const fetcher=async url=>url==='https://status.x.ai/feed.xml'?response(rss([{
+  title:'Outage',url:'https://status.x.ai/grok-com/outage',at:new Date(clock-3600000).toUTCString(),body,
+ }])):new Response('',{status:503});
+ const monitor=createAIStatus(store,{fetcher,now:()=>clock});
+ const read=async()=>(await monitor.refresh()).providers.find(p=>p.id==='grok');
+ try{
+  assert.equal((await read()).status,'degraded');
+  for(const broken of ['<p>Resolved: broken</p>','<div><p><strong>broken</strong></p><h3>Resolved</h3></div>']){
+   clock+=300001;body='<h3>Status: RESOLVED</h3>'+broken;
+   const p=await read();
+   assert.equal(p.status,'unknown');assert.equal(p.stale,true);
+   assert.equal(p.incidents[0].active,true);
+  }
+ }finally{await monitor.stop();store.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('Claude uses only its verified Statuspage mirror after an unavailable summary',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'claude-source-')),store=openStore(dir);
+ let clock=Date.UTC(2026,11,15,8),mode='blocked';
+ const seen=[],page={id:'tymt9n04zgry',url:'https://status.claude.com'};
+ const summary={page,status:{indicator:'none'},components:[],incidents:[]};
+ const fetcher=async url=>{
+  seen.push(url);
+  if(url==='https://status.claude.com/api/v2/summary.json'){
+   if(mode==='primary')return response(summary);
+   if(mode==='malformed')return response({...summary,incidents:null});
+   if(mode==='timeout')throw new DOMException('Read timed out','TimeoutError');
+   return new Response('',{status:405});
+  }
+  if(url==='https://tymt9n04zgry.statuspage.io/api/v2/summary.json'){
+   if(mode==='missing')return new Response('',{status:503});
+   return response({...summary,page:mode==='wrong'?{...page,id:'other'}:page});
+  }
+  if(url.startsWith('https://tymt9n04zgry.statuspage.io/'))return response(url.endsWith('.rss')?rss([{title:'Resolved',at:new Date(clock-60000).toUTCString(),url:'https://tymt9n04zgry.statuspage.io/incidents/fixture',body:'<strong>Resolved</strong>'}]):{page,incidents:[]});
+  return new Response('',{status:503});
+ };
+ const monitor=createAIStatus(store,{fetcher,now:()=>clock});
+ try{
+  for(mode of ['blocked','timeout','wrong','missing','malformed','primary']){
+   seen.length=0;clock+=300001;
+   const p=(await monitor.refresh()).providers.find(p=>p.id==='claude');
+   const available=['blocked','timeout','primary'].includes(mode);
+   assert.equal(p.available,available,mode);
+   assert.equal(p.status,available?'operational':'unknown',mode);
+   assert.equal(p.sourceUrl,'https://status.claude.com/');
+   const mirrored=seen.filter(url=>url.startsWith('https://tymt9n04zgry.statuspage.io/'));
+   assert.equal(mirrored.length,['primary','malformed'].includes(mode)?0:available?3:1,mode);
+   assert.equal(new Set(mirrored).size,mirrored.length);
+   if(mirrored.length===3){
+    assert.equal(p.historyPartial,false);
+    assert.equal(p.incidents[0].url,'https://status.claude.com/incidents/fixture');
+   }
+  }
+ }finally{await monitor.stop();store.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('Grok retries a connection reset only once without extending the deadline or retrying HTTP errors',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'grok-retry-')),store=openStore(dir);
+ let clock=Date.UTC(2026,11,15),attempts=0,mode='recover',signal;
+ const fetcher=async(url,options)=>{
+  if(url!=='https://status.x.ai/feed.xml')return new Response('',{status:503});
+  attempts++;
+  if(mode==='http')return new Response('',{status:429});
+  if(attempts===1)signal=options.signal;
+  else assert.equal(options.signal,signal);
+  if(mode==='recover'&&attempts===2)return response(rss([]));
+  throw new TypeError('network reset',{cause:{code:'ECONNRESET'}});
+ };
+ const monitor=createAIStatus(store,{fetcher,now:()=>clock});
+ try{
+  for(mode of ['recover','persistent','http']){
+   attempts=0;clock+=300001;
+   const p=(await monitor.refresh()).providers.find(p=>p.id==='grok');
+   assert.equal(attempts,mode==='http'?1:2);
+   assert.equal(p.available,mode==='recover');
+  }
+ }finally{await monitor.stop();store.close();await rm(dir,{recursive:true,force:true});}
 });

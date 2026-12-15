@@ -1,10 +1,13 @@
 .announcement-dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100svh - 32px);padding:28px;border:1px solid var(--line);border-radius:18px;color:var(--ink);background:var(--surface);overflow-y:auto;overscroll-behavior:contain}
 .announcement-dialog>.section-heading{align-items:flex-start;margin:0 0 20px;gap:16px}
 .announcement-dialog h2{margin:0;font-size:21px;line-height:1.4}
-.announcement-dialog .eyebrow{display:block;margin-bottom:6px;font-size:10px;letter-spacing:.14em;color:var(--accent)}
 .announcement-dialog .icon-button{flex-shrink:0;min-height:40px;min-width:40px}
 .announcement-entry{min-width:0}
-.announcement-entry+.announcement-entry{margin-top:24px;padding-top:24px;border-top:1px solid var(--line)}
+.announcement-pagination{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.announcement-pagination[hidden]{display:none}
+.announcement-pagination button{min-height:44px;justify-self:start}
+.announcement-pagination button:last-child{justify-self:end}
+.announcement-pagination span{font-size:13px;color:var(--muted)}
 .announcement-entry-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .announcement-entry-heading time{font-size:12px;color:var(--muted)}
 .announcement-entry h3{margin:18px 0;font-size:23px;line-height:1.5;letter-spacing:-.025em;text-wrap:balance}
@@ -12,6 +15,7 @@
 .announcement-capacity strong{font-size:30px;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:var(--accent)}
 .announcement-capacity span{font-size:13px;color:var(--muted)}
 .announcement-entry p,.announcement-steps{font-size:15px;line-height:1.8;overflow-wrap:anywhere}
+.announcement-country-flag{display:inline-block;width:1.1em;height:.82em;margin-inline-start:.2em;vertical-align:-.03em;border-radius:2px}
 .announcement-steps{padding-left:22px;margin:16px 0}
 .announcement-steps li+li{margin-top:8px}
 .announcement-entry .announcement-note{font-size:13px;color:var(--muted);line-height:1.7;margin:18px 0 0}

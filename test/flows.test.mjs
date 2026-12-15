@@ -18,3 +18,19 @@ test('actual flow batches are collector/user scoped, additive, retry-safe and ne
   const old=at-31*86400000;s.db.prepare('INSERT INTO flow_events(agent_id,user_id,node_id,at,host,port,network,source,up,down,quality) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(agent.id,u,n.id,old,'expired.example',443,'tcp','192.0.2.1',1,2,'actual');s.flows.prune();assert.equal(JSON.stringify(s.db.prepare('SELECT host,source FROM flow_events WHERE at<?').all(Date.now()-30*86400000)).includes('192.0.2.1'),false);
  }finally{s.close();await rm(directory,{recursive:true,force:true});}
 });
+
+test('retention scrubs expired metadata once, including late arrivals with only a port',async()=>{
+ const directory=await mkdtemp(path.join(tmpdir(),'flow-retention-')),s=openStore(directory),now=Date.now;
+ try{
+  const start=now(),cut=start-30*86400000;
+  Date.now=()=>start;
+  const add=s.db.prepare("INSERT INTO flow_events(agent_id,user_id,node_id,at,host,port,network,source,up,down,quality) VALUES('a','u','n',?, ?,443,'tcp','',1,2,'actual')");
+  add.run(cut-10,'');add.run(cut,'fixture.example');
+  assert.equal(s.flows.prune(),1);
+  assert.equal(s.flows.prune(),0);
+  add.run(cut-60000,'late.example');
+  Date.now=()=>start+1;
+  assert.equal(s.flows.prune(),2);
+  assert.equal(s.db.prepare("SELECT count(*) n FROM flow_events WHERE host='' AND source='' AND port=0 AND quality='unknown-expired' AND up=1 AND down=2").get().n,3);
+ }finally{Date.now=now;s.close();await rm(directory,{recursive:true,force:true});}
+});

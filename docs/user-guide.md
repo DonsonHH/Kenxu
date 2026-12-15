@@ -43,12 +43,12 @@ Kenxu 面向邀请用户。首次登录请先修改初始密码，后续只使�
 
 进入左侧「代理」，右上角保持 **规则**。日常只需关注：
 
-- **Donson - Proxy → SG Load Balance**：普通代理访问的建议起点。
-- **AI Policy → US Load Balance**：命中 AI 规则的请求独立选择线路。
+- **Donson - Proxy → SG@Azure**：普通代理访问的建议起点。
+- **AI Policy → US@AzureAI**：需要家宽 IPv6 时可在此组选 US@AetherIPv6；下载大文件可从 Donson - Proxy 组选 US@Aether。
 
 换主代理组不会覆盖 AI 组的选择。其他辅助分流由配置处理，不必手动展开隐藏组；实际可选项以个人授权为准。
 
-![当前 Clash Verge 规则模式：主组选择 SG Load Balance，AI 组选择 US Load Balance](../public/guide/clash-proxy-groups-20261017.png)
+![Clash Verge 规则模式下的策略组和已选线路](../public/guide/clash-proxy-groups-20261017.png)
 
 这是用户本次提供的电脑界面示例。蓝色卡片表示选中；右侧数字是截图当时客户端测试的响应耗时（毫秒），不是下载速度或实时保证。
 
@@ -56,8 +56,8 @@ Kenxu 面向邀请用户。首次登录请先修改初始密码，后续只使�
 | --- | --- |
 | `Donson - Proxy` | 一般代理流量的主选择组；配置里的直连和专用分流仍各自生效 |
 | `AI Policy` | AI 规则命中的请求单独使用这里的选择 |
-| `SG / US Load Balance` | 分别在已授权的新加坡／美国节点间按策略分配连接 |
-| `UK@GUSecure2` | 经 SG2 转发到 Glasgow 的英国线路，本站只支持 TCP |
+| `SG@Azure / US@Azure` | 分别在已授权的新加坡／美国节点间按策略分配连接 |
+| `UK@GUSecure2` | 经 SG@Azure2 转发到 Glasgow 的英国线路，本站只支持 TCP |
 
 Load Balance 是节点组，不是一台服务器，也不保证带宽相加或始终选最低延迟。策略含义可参考 [Mihomo 负载均衡文档](https://wiki.metacubex.one/en/config/proxy-groups/load-balance/)。
 
@@ -98,8 +98,8 @@ Load Balance 是节点组，不是一台服务器，也不保证带宽相加或�
 
 在「配置」选中 Kenxu，回到首页启动连接。首次请求 VPN 权限时允许，再进入「代理」保持规则模式：
 
-- 普通访问可先选 **Donson - Proxy → SG Load Balance**。
-- AI 网站可先选 **AI Policy → US Load Balance**。
+- 普通访问可先选 **Donson - Proxy → SG@Azure**。
+- AI 网站可先选 **AI Policy → US@AzureAI**。
 
 前面的电脑截图只用于对照组名，并非 Android 操作截图。实际入口以应用版本为准。
 
@@ -137,7 +137,7 @@ Load Balance 是节点组，不是一台服务器，也不保证带宽相加或�
 
 **Shadowrocket：** 从列表选择可用节点，使用应用自己的全局路由设置。节点订阅不包含 Clash 的两个选择组，不要照搬电脑步骤。AI 网站不可用时，可以测试并切换已授权的美国或英国线路，再实际验证。界面操作可参考 [Shadowrocket 社区手册（非官方）](https://github.com/LOWERTOP/Shadowrocket/wiki)。
 
-**Stash：** 选中 Kenxu，保持规则分流。普通访问可先用 Donson - Proxy → SG Load Balance，AI 请求可先用 AI Policy → US Load Balance。辅助组无需手动展开。本站适配保留授权节点、策略组和域名规则，将 `sticky-sessions` 转为 `consistent-hashing`，省略电脑进程规则和电脑 DNS 配置，使用 Stash DNS。
+**Stash：** 选中 Kenxu，保持规则分流。普通访问可先用 Donson - Proxy → SG@Azure，AI 请求可先用 AI Policy → US@AzureAI。辅助组无需手动展开。本站适配保留授权节点、策略组和域名规则，将 `sticky-sessions` 转为 `consistent-hashing`，省略电脑进程规则和电脑 DNS 配置，使用 Stash DNS。
 
 Stash 格式与导入方式依据 [策略组](https://stash.wiki/proxy-protocols/proxy-groups)、[协议说明](https://stash.wiki/proxy-protocols/proxy-types) 和 [URL Schema](https://stash.wiki/faq/url-schema)。教程中的电脑截图仅用于对照组名，不是 Stash 操作截图。
 

@@ -11,11 +11,13 @@ const dir=await mkdtemp(path.join(tmpdir(),'kenxu-announcement-browser-')),store
 const output=path.resolve('test-output/announcements');let browser;
 try{
  await mkdir(output,{recursive:true});
- store.importSource('proxies: [{name: "Aether@US3🇺🇸", type: vless, server: fixture.example, port: 443, uuid: fixture-only}]\nproxy-groups: [{name: "Donson - Proxy", type: select, proxies: ["Aether@US3🇺🇸"]}]\nrules: ["MATCH,Donson - Proxy"]');
- const proxy=store.inventory()[0],registration=store.meter.register(proxy.id,'US3 fixture');
+ store.importSource('proxies: [{name: "Aether@US3🇺🇸", type: vless, server: fixture.example, port: 443, uuid: fixture-only}, {name: "US@AetherIPv6🇺🇸", type: vless, server: home.fixture.example, port: 443, uuid: other-fixture}]\nproxy-groups: [{name: "Donson - Proxy", type: select, proxies: ["Aether@US3🇺🇸", "US@AetherIPv6🇺🇸"]}]\nrules: ["MATCH,Donson - Proxy"]');
+ const [proxy,home]=store.inventory(),registration=store.meter.register(proxy.id,'US3 fixture');
+ store.meter.register(home.id,'Home fixture');
  await store.createUser('owner','announcement-owner-password',[],'admin');
  const ids={};for(const name of ['alice','bobby','pending']){ids[name]=await store.createUser(name,'announcement-'+name+'-password',[proxy.id]);if(name!=='pending')await store.setPassword(ids[name],'announcement-'+name+'-password');}
  const noGrant=await store.createUser('no_grant','announcement-no-grant-password',[]);await store.setPassword(noGrant,'announcement-no-grant-password');
+ const both=await store.createUser('carousel','announcement-carousel-password',[proxy.id,home.id]);await store.setPassword(both,'announcement-carousel-password');
  const agent=store.meter.authenticate(registration.token),desired=store.meter.desired(agent);store.meter.report(agent,{epoch:'notice-fixture',seq:1,at:Date.now(),revision:desired.revision,counters:desired.clients.map(c=>({email:c.email,up:0,down:0}))});
  const origins={};for(const role of ['user','admin']){let app;const server=http.createServer((req,res)=>app(req,res));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origins[role]='http://127.0.0.1:'+server.address().port;app=createApp({store,origin:origins[role],admin:role==='admin'});servers.push(server);}
  browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||'msedge'});
@@ -50,6 +52,21 @@ try{
  await login('pending');await page.locator('#password-view').waitFor();assert.equal(await dialog.evaluate(el=>el.open),false);assert.equal(await page.locator('#announcement-open').isVisible(),false);await logout();
  await page.locator('#login-form [name=username]').fill('no_grant');await page.locator('#login-form [name=password]').fill('announcement-no-grant-password');await page.locator('#login-form .primary').click();await page.locator('#user-view').waitFor();assert.equal(await page.locator('#announcement-open').isVisible(),false);await logout();
  const admin=await context.newPage();admin.on('pageerror',error=>errors.push(error.message));await admin.goto(origins.admin);await admin.locator('#login-form [name=username]').fill('owner');await admin.locator('#login-form [name=password]').fill('announcement-owner-password');await admin.locator('#login-form .primary').click();await admin.locator('#admin-view').waitFor();assert.equal(await admin.locator('#announcement-open').isVisible(),false);assert.equal(await admin.locator('#announcement-dialog').evaluate(el=>el.open),false);checks.push('Guests, pending-password users, users without US3 and administrators do not receive the US3 prompt');
+ await login('carousel');await dialog.waitFor();
+ const title=dialog.locator('article h3'),position=dialog.locator('#announcement-position');
+ assert.match(await title.innerText(),/美国线路怎么选/);assert.equal(await position.innerText(),'1 / 2');
+ await dialog.locator('.announcement-country-flag').first().waitFor();
+ assert.equal(await dialog.locator('.announcement-country-flag[src="/flags/us.svg"]').count(),2);
+ await page.locator('#announcement-snooze').check();
+ await page.locator('#announcement-next').click();
+ assert.match(await title.innerText(),/US3/);assert.equal(await position.innerText(),'2 / 2');assert.equal(await page.locator('#announcement-snooze').isChecked(),false);
+ await page.locator('#announcement-next').press('ArrowRight');
+ assert.match(await title.innerText(),/美国线路怎么选/);assert.equal(await page.locator('#announcement-snooze').isChecked(),true);
+ await page.locator('#announcement-done').click();
+ await page.reload();await page.locator('#user-view').waitFor();assert.equal(await dialog.evaluate(el=>el.open),false);
+ await page.locator('#announcement-open').click();await page.locator('#announcement-prev').click();
+ assert.match(await title.innerText(),/US3/);await page.locator('#announcement-close').click();
+ checks.push('Latest announcement opens first; keyboard and touch targets preserve access to older notices with independent per-notice settings');
  const blocked=await browser.newContext();await blocked.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError');}}));const fallback=await blocked.newPage();fallback.on('pageerror',error=>errors.push(error.message));await fallback.goto(origins.user);await fallback.locator('#login-form [name=username]').fill('bobby');await fallback.locator('#login-form [name=password]').fill('announcement-bobby-password');await fallback.locator('#login-form .primary').click();await fallback.locator('#announcement-dialog').waitFor();await fallback.locator('#announcement-snooze').check();await fallback.locator('#announcement-done').click();assert.equal(await fallback.locator('#announcement-dialog').evaluate(el=>el.open),false);assert.ok(await fallback.locator('#user-view').isVisible());checks.push('Unavailable local storage never breaks login or dismissal');
  assert.deepEqual(errors,[]);await writeFile(path.join(output,'results.json'),JSON.stringify({passed:true,checks,browser:browser.version(),at:new Date().toISOString()},null,2));console.log(JSON.stringify({passed:true,checks}));
 }catch(error){await writeFile(path.join(output,'results.json'),JSON.stringify({passed:false,checks,error:error.message},null,2));throw error;}

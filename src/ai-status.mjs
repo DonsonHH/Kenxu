@@ -2,6 +2,8 @@ import {XMLParser,XMLValidator} from 'fast-xml-parser';
 import {ProxyAgent} from 'undici';
 import {createHash} from 'node:crypto';
 const INTERVAL=5*60000,DAY=86400000,KEEP=30*DAY,LIMIT=524288;
+// The tenant ID is published in Claude's Statuspage API documentation.
+const CLAUDE_PAGE='tymt9n04zgry';
 const PROVIDERS=[
  {id:'openai',name:'OpenAI',scope:'ChatGPT · Codex · API',url:'https://status.openai.com/',feed:'https://status.openai.com/feed.rss',kind:'statuspage'},
  {id:'claude',name:'Claude',scope:'Claude · Claude Code · API',url:'https://status.claude.com/',feed:'https://status.claude.com/history.rss',kind:'statuspage'},
@@ -13,12 +15,20 @@ const text=(value,max=1200)=>typeof value==='string'?value.replace(/<br\s*\/?\s*
 const timestamp=value=>{const n=typeof value==='number'?value:Date.parse(value);return Number.isSafeInteger(n)&&n>0?n:null;};
 const dayOf=at=>new Date(at+8*3600000).toISOString().slice(0,10);
 const validId=id=>typeof id==='string'&&/^[\w:.-]{1,160}$/.test(id);
-const phases=new Set(['investigating','identified','monitoring','mitigated','update','resolved','postmortem','scheduled','in_progress','verifying','completed']);
+const phases=new Set(['active','investigating','identified','monitoring','mitigated','update','resolved','postmortem','scheduled','in_progress','verifying','completed']);
 const phase=value=>phases.has(value)?value:'unknown';
 const active=status=>!['resolved','postmortem','completed','unknown','scheduled'].includes(status);
 const level=value=>({none:'operational',operational:'operational',minor:'degraded',major:'outage',critical:'outage',degraded_performance:'degraded',partial_outage:'degraded',major_outage:'outage',under_maintenance:'maintenance',maintenance:'maintenance'}[value]||'unknown');
 const weight=value=>({operational:0,'no-incident':0,unknown:1,maintenance:2,degraded:3,outage:4}[value]??1);
-function safeLink(value,provider){try{const u=new URL(value,provider.url);if(u.protocol!=='https:'||u.origin!==new URL(provider.url).origin||u.username||u.password)return null;u.pathname=u.pathname.replace(/\/{2,}/g,'/');u.hash='';return u.href;}catch{return null;}}
+function safeLink(value,provider){
+ try{
+  const u=new URL(value,provider.url),official=new URL(provider.url);
+  if(u.protocol!=='https:'||u.username||u.password)return null;
+  if(provider.id==='claude'&&u.origin==='https://'+CLAUDE_PAGE+'.statuspage.io'&&u.pathname.startsWith('/incidents/'))u.host=official.host;
+  if(u.origin!==official.origin)return null;
+  u.pathname=u.pathname.replace(/\/{2,}/g,'/');u.hash='';return u.href;
+ }catch{return null;}
+}
 function jsonIncidents(rows,provider){
  if(!Array.isArray(rows)||rows.length>500||rows.some(r=>!validId(r?.id)||typeof r.name!=='string'))throw Error('Invalid incident list');
  return rows.map(r=>{
@@ -28,6 +38,26 @@ function jsonIncidents(rows,provider){
   return {id:r.id,title:text(r.name,220),status,startedAt:timestamp(r.started_at||r.created_at),updatedAt,endedAt:timestamp(r.resolved_at)||(['resolved','postmortem','completed'].includes(status)?updatedAt:null),url:new URL('incidents/'+encodeURIComponent(r.id),provider.url).href,updates};
  });
 }
+function grokIncident(description,publishedAt){
+ const lifecycle=/^\s*<h3>\s*Status:\s*(ACTIVE|RESOLVED)\s*<\/h3>/i.exec(description)?.[1].toLowerCase();
+ if(!lifecycle)return null;
+ const updates=[];
+ const blocks=/<div>\s*<p>\s*<strong>([^<]+)<\/strong>\s*<\/p>\s*<h3>([^<]+)<\/h3>([\s\S]*?)<\/div>/gi;
+ for(const match of description.matchAll(blocks)){
+  const at=timestamp(match[1].trim());
+  if(!at)throw Error('Invalid Grok update time');
+  if(at>=publishedAt)updates.push({at,status:phase(match[2].trim().toLowerCase().replace(/\s+/g,'_')),body:text(match[3])});
+ }
+ updates.sort((a,b)=>b.at-a.at);
+ const latest=updates[0];
+ const status=lifecycle==='resolved'?'resolved':latest&&active(latest.status)?latest.status:'active';
+ const resolution=/<p>\s*Resolved:\s*([^<]*)<\/p>/i.exec(description);
+ const resolved=timestamp(resolution?.[1]);
+ if(resolution&&!resolved)throw Error('Invalid Grok resolution time');
+ const endedAt=status==='resolved'?(resolved>=publishedAt?resolved:latest?.at??publishedAt):null;
+ const updatedAt=Math.max(publishedAt,latest?.at??0,endedAt??0);
+ return {status,startedAt:publishedAt,updatedAt,endedAt,updates:updates.length?updates.slice(0,5):[{status,body:text(description),at:updatedAt}]};
+}
 function rssIncidents(raw,provider){
  if(/<!\s*(?:DOCTYPE|ENTITY)/i.test(raw)||XMLValidator.validate(raw)!==true)throw Error('Invalid status feed');
  const channel=parser.parse(raw)?.rss?.channel;if(!channel||typeof channel.title!=='string')throw Error('Invalid status feed');
@@ -35,6 +65,8 @@ function rssIncidents(raw,provider){
  const incidents=rows.map(r=>{
   const url=safeLink(r.link,provider),id=url&&new URL(url).pathname.split('/').filter(Boolean).at(-1),description=typeof r.description==='string'?r.description:'',updatedAt=timestamp(r.pubDate);
   if(!url||!validId(id)||!updatedAt||typeof r.title!=='string')throw Error('Invalid official incident entry');
+  const structured=provider.id==='grok'?grokIncident(description,updatedAt):null;
+  if(structured)return {id,title:text(r.title,220),url,...structured};
   const rawPhase=/(?:Status\s*:\s*|<strong>\s*)(Investigating|Identified|Monitoring|Resolved|Postmortem|Scheduled|In Progress|Verifying|Completed)/i.exec(description)?.[1]?.toLowerCase().replace(/ /g,'_');
   const status=phase(rawPhase),ended=/(?:Resolved:\s*)([^<\n]+)/i.exec(description)?.[1],endedAt=timestamp(ended)||(['resolved','postmortem','completed'].includes(status)?updatedAt:null),latest=Math.max(updatedAt,endedAt||0);
   return {id,title:text(r.title,220),status,startedAt:null,updatedAt:latest,endedAt,url,updates:[{status,body:text(description),at:latest}]};
@@ -53,14 +85,31 @@ export function createAIStatus(store,{fetcher=fetch,now=Date.now,proxyUrl=proces
  CREATE TABLE IF NOT EXISTS ai_status_incidents(provider TEXT NOT NULL,id TEXT NOT NULL,updated_at INTEGER NOT NULL,active INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(provider,id));`);
  function prune(){db.prepare('DELETE FROM ai_status_samples WHERE at<?').run(now()-KEEP);db.prepare('DELETE FROM ai_status_incidents WHERE updated_at<? AND active=0').run(now()-KEEP);}
  async function request(url,options={}){
-  const response=await fetcher(url,{...options,...(dispatcher?{dispatcher}:{}),headers:{Accept:'application/json, application/rss+xml, text/html;q=0.8','User-Agent':'Kenxu-Official-Status/1',...options.headers},redirect:'error',credentials:'omit',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
-  if(!response.ok||Number(response.headers.get('content-length')||0)>LIMIT){await response.body?.cancel();throw Error('Status source unavailable');}
+  const init={...options,...(dispatcher?{dispatcher}:{}),headers:{Accept:'application/json, application/rss+xml, text/html;q=0.8','User-Agent':'Kenxu-Official-Status/1',...options.headers},redirect:'error',credentials:'omit',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])};
+  let response;
+  try{response=await fetcher(url,init);}
+  catch(error){
+   if(url!=='https://status.x.ai/feed.xml'||init.signal.aborted||error.cause?.code!=='ECONNRESET')throw error;
+   response=await fetcher(url,init);
+  }
+  if(!response.ok||Number(response.headers.get('content-length')||0)>LIMIT){await response.body?.cancel();throw Object.assign(Error('Status source unavailable'),{httpStatus:response.status});}
   const reader=response.body.getReader(),chunks=[];let size=0;
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>LIMIT){await reader.cancel();throw Error('Status source oversized');}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
   return Buffer.concat(chunks).toString('utf8');
  }
  async function statuspage(provider){
-  const summary=JSON.parse(await request(provider.url+'api/v2/summary.json'));
+  let base=provider.url,raw;
+  try{raw=await request(base+'api/v2/summary.json');}
+  catch(error){
+   const unavailable=error.httpStatus===405||error.httpStatus>=500||error.name==='TimeoutError'||error instanceof TypeError;
+   if(provider.id!=='claude'||!unavailable||controller.signal.aborted)throw error;
+   base='https://'+CLAUDE_PAGE+'.statuspage.io/';
+   raw=await request(base+'api/v2/summary.json');
+  }
+  const summary=JSON.parse(raw);
+  const mirrored=base!==provider.url;
+  const correctPage=data=>data?.page?.id===CLAUDE_PAGE&&data.page.url==='https://status.claude.com';
+  if(mirrored&&!correctPage(summary))throw Error('Unexpected Statuspage tenant');
   if(!summary.status||!Array.isArray(summary.components)||summary.components.length>200||level(summary.status.indicator)==='unknown')throw Error('Invalid official status');
   // OpenAI's incident.io compatibility summary legitimately omits incidents.
   // Only that provider may corroborate current status with a validated official
@@ -68,9 +117,13 @@ export function createAIStatus(store,{fetcher=fetch,now=Date.now,proxyUrl=proces
   const hasCurrent=Object.hasOwn(summary,'incidents');
   if(!hasCurrent&&provider.id!=='openai')throw Error('Missing official current events');
   let current=hasCurrent?jsonIncidents(summary.incidents,provider):null,history=[],rss=[],historyPartial=false;
-  const details=await Promise.allSettled([request(provider.feed),request(provider.url+'api/v2/incidents.json')]);
+  const details=await Promise.allSettled([request(mirrored?base+'history.rss':provider.feed),request(base+'api/v2/incidents.json')]);
   try{rss=rssIncidents(details[0].status==='fulfilled'?details[0].value:'',provider);}catch{historyPartial=true;}
-  try{history=jsonIncidents(details[1].status==='fulfilled'?JSON.parse(details[1].value).incidents:null,provider);}catch{if(!hasCurrent)throw Error('OpenAI current events unavailable');historyPartial=true;}
+  try{
+   const data=details[1].status==='fulfilled'?JSON.parse(details[1].value):null;
+   if(mirrored&&!correctPage(data))throw Error('Unexpected incident tenant');
+   history=jsonIncidents(data?.incidents,provider);
+  }catch{if(!hasCurrent)throw Error('OpenAI current events unavailable');historyPartial=true;}
   current??=history.filter(i=>!['resolved','postmortem','completed'].includes(i.status));
   const components=summary.components.filter(c=>typeof c.name==='string').slice(0,60).map(c=>({name:text(c.name,100),status:level(c.status)})),incidents=mergeIncidents(current,history,rss),currentIds=new Set(current.map(i=>i.id)),activeIds=incidents.filter(i=>currentIds.has(i.id)&&active(i.status)).map(i=>i.id);
   const status=[level(summary.status.indicator),...components.map(c=>c.status),...(activeIds.length?['degraded']:[]),...(current.some(i=>i.status==='unknown')?['unknown']:[])].reduce((a,b)=>weight(b)>weight(a)?b:a);
