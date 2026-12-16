@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import path from 'node:path';
@@ -43,7 +44,7 @@ try{
    await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});await page.screenshot({path:'test-output/user-390-dashboard-dark.png',fullPage:true});
    store.setAccess(user,true,[]);await page.getByRole('button',{name:'刷新数据',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#dashboard-nodes').textContent==='0 / 0');assert.equal(await page.locator('#node-list .route-card').count(),0,'Revoked nodes disappear without requiring logout');assert.equal(await page.locator('#delivery').evaluate(e=>e.hidden),true);assert.equal(await page.locator('#empty-grants').evaluate(e=>e.hidden),false);assert.equal(await page.locator('#node-count').innerText(),'0 条线路');
    store.setAccess(user,true,[proxy.id]);await page.getByRole('button',{name:'刷新数据',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#dashboard-nodes').textContent==='1 / 1');assert.equal(await page.locator('#node-list .route-card').count(),1);assert.equal(await page.locator('#delivery').evaluate(e=>e.hidden),false);assert.equal(await page.locator('#node-count').innerText(),'1 条线路');
-   await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-view').waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'test-output/user-390-login-dark.png',fullPage:true});
+   await clickSignOut(page);await page.locator('#login-view').waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'test-output/user-390-login-dark.png',fullPage:true});
   }
   await page.close();
  }

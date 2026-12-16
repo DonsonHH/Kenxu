@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
@@ -24,7 +25,7 @@ try{
  const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce'}),page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(6500);
  const dialog=page.locator('#announcement-dialog');
  async function login(name){await page.locator('#login-form [name=username]').fill(name);await page.locator('#login-form [name=password]').fill('announcement-'+name+'-password');await page.locator('#login-form .primary').click();}
- async function logout(){await page.locator('#logout').click();await page.locator('#login-view').waitFor();}
+ async function logout(){await clickSignOut(page);await page.locator('#login-view').waitFor();}
  await page.goto(origins.user);await page.waitForFunction(()=>!document.body.classList.contains('booting'));assert.equal(await page.locator('#announcement-open').isVisible(),false);
  await login('alice');await dialog.waitFor();assert.ok(await dialog.evaluate(el=>el.open&&el.matches(':modal')&&!el.inert));assert.match(await dialog.innerText(),/2 TB \/ 月/);assert.match(await dialog.innerText(),/整台服务器每月共享/);assert.equal(await dialog.locator('#announcement-done').evaluate(el=>el===document.activeElement),true);
  await page.keyboard.press('Shift+Tab');assert.ok(await dialog.evaluate(el=>el.contains(document.activeElement)),'Keyboard navigation stays in modal controls');await page.keyboard.press('Tab');assert.equal(await dialog.locator('#announcement-done').evaluate(el=>el===document.activeElement),true);

@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium,firefox,webkit} from 'playwright';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -67,7 +68,7 @@ try{
    const badToken=await context.request.post(origin+'/api/logout',{headers:{Origin:origin,'X-CSRF-Token':'wrong-token'}});
    assert.equal(badToken.status(),403);assert.match((await badToken.json()).error,/操作验证失败/);
    assert.equal((await context.request.get(origin+'/api/me')).status(),200,'Rejected request must not destroy the valid session');
-   await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-view').waitFor();
+   await clickSignOut(page);await page.locator('#login-view').waitFor();
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  }

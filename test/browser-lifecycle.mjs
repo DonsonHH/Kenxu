@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -48,6 +49,25 @@ try{
  const firstSky=await sample();
  await user.waitForTimeout(400);
  assert.notEqual((await sample())===firstSky,true,'The background must move without pointer input');
+ // The gap between cards is empty space, so it should respond to the pointer.
+ const gap=await user.locator('.dashboard-lead').evaluate(el=>{
+  const r=el.getBoundingClientRect();
+  return {x:Math.round(r.left+r.width/2),y:Math.round(r.bottom+8)};
+ });
+ await user.mouse.move(gap.x,gap.y);
+ const hasConnections=({x,y})=>{
+  const c=document.querySelector('#sky'),scale=c.width/c.clientWidth;
+  const pixels=c.getContext('2d').getImageData((x-122)*scale,(y-122)*scale,244*scale,244*scale).data;
+  let bold=0;
+  for(let i=0;i<pixels.length;i+=4){
+   if(pixels[i+3]>=210&&pixels[i+1]-pixels[i]>75)bold++;
+  }
+  return bold>95*scale*scale;
+ };
+ await user.waitForFunction(hasConnections,gap,{timeout:3000});
+ await user.locator('#refresh').hover();
+ await user.waitForTimeout(800);
+ assert.equal(await user.evaluate(hasConnections,gap),false,'Controls release the background instead of lighting it up');
  await pause.click();
  assert.equal(await pause.getAttribute('aria-label'),'播放动态背景');
  const still=await sample();
@@ -67,6 +87,32 @@ try{
  await user.emulateMedia({reducedMotion:'no-preference'});
  await pause.waitFor({state:'visible'});
  assert.equal(await rail.locator('#theme-choice').count(),1);
+ const current=rail.locator('a[aria-current=page]'),another=rail.getByRole('link',{name:'我的订阅',exact:true});
+ const hover=rail.locator('.rail-tracker');
+ await another.hover();
+ await hover.waitFor({state:'visible',timeout:1800});
+ assert.ok(await current.isVisible(),'Hover does not change the selected route');
+ const start=await hover.boundingBox();
+ await current.hover();
+ await user.waitForFunction(()=>document.querySelector('.rail-tracker')?.hasAttribute('data-selected'));
+ await user.waitForFunction(()=>Math.abs(document.querySelector('.rail-tracker').getBoundingClientRect().top-
+  document.querySelector('#section-nav a[aria-current]').getBoundingClientRect().top)<5);
+ assert.ok((await hover.boundingBox()).y<start.y);
+ await user.locator('#refresh').hover();
+ await hover.waitFor({state:'hidden'});
+ const sheen=user.locator('.control-light');
+ await sheen.waitFor({state:'visible'});
+ await user.keyboard.press('Escape');
+ assert.equal(await sheen.isVisible(),false);
+ const account=user.getByRole('button',{name:'用户菜单',exact:true});
+ await account.click();
+ assert.ok(await user.getByRole('button',{name:'修改我的密码'}).isVisible());
+ await user.keyboard.press('Escape');
+ assert.equal(await account.getAttribute('aria-expanded'),'false');
+ assert.ok(await account.evaluate(el=>el===document.activeElement));
+ await account.click();
+ await user.locator('#page-heading').click();
+ assert.equal(await account.getAttribute('aria-expanded'),'false');
  const fullWidth=await rail.evaluate(el=>el.offsetWidth);
  const trend=user.locator('#user-trend');
  await trend.waitFor({state:'visible'});
@@ -96,6 +142,9 @@ try{
  assert.equal(await rail.evaluate(el=>el.inert),true);
  await user.locator('#menu-toggle').click();
  assert.ok(await rail.locator('.nav-button span').first().isVisible());
+ const mode=await user.locator('html').getAttribute('data-theme');
+ await user.locator('#drawer-theme').click();
+ assert.notEqual(await user.locator('html').getAttribute('data-theme'),mode);
  await user.keyboard.press('Escape');
  await theme.focus();
  await user.setViewportSize({width:1440,height:1000});
@@ -104,6 +153,7 @@ try{
  assert.ok(await theme.evaluate(el=>el===document.activeElement),'Keep theme focus when returning it to the rail');
  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
  await toggle.click();
+ await user.waitForFunction(width=>document.querySelector('#sidebar').offsetWidth===width,fullWidth);
  assert.equal(await rail.evaluate(el=>el.offsetWidth),fullWidth);
  await user.waitForFunction(width=>Math.abs(document.querySelector('#user-trend').width-width)<2,initialChartWidth);
  await user.emulateMedia({forcedColors:'active'});
@@ -151,7 +201,7 @@ try{
  let releaseOld,observedOld,capturedOld=false;const oldGate=new Promise(resolve=>releaseOld=resolve),oldRejected=new Promise(resolve=>observedOld=resolve);
  await user.route('**/api/account/last-use',async route=>{if(capturedOld)return route.continue();capturedOld=true;const response=await route.fetch();assert.equal(response.status(),401);observedOld();await oldGate;await route.fulfill({response});});
  store.db.prepare('DELETE FROM sessions WHERE user_id=?').run(alice);await user.getByRole('link',{name:'个人中心',exact:true}).click();await oldRejected;
- await user.getByRole('button',{name:'退出',exact:true}).click();await user.locator('#login-view').waitFor();await signIn(user,'bobby','lifecycle-bobby-password');
+ await clickSignOut(user);await user.locator('#login-view').waitFor();await signIn(user,'bobby','lifecycle-bobby-password');
  const oldResponse=user.waitForResponse(r=>new URL(r.url()).pathname==='/api/account/last-use'&&r.status()===401);releaseOld();await oldResponse;
  await user.waitForFunction(()=>document.querySelector('#logout').disabled===false);assert.ok(await user.locator('#user-view').isVisible());assert.equal(await user.locator('#identity').innerText(),'bobby','An old 401 must not evict the replacement account');await user.unroute('**/api/account/last-use');
  await user.close();
@@ -172,9 +222,9 @@ try{
  assert.equal(await admin.locator('#page-heading').textContent(),'流量统计');
  await admin.locator('.nav-button[data-panel="dashboard"]').click();
  await admin.locator('#rail-toggle').click();
- assert.equal(await admin.locator('.sidebar-note').isVisible(),false);
+ await admin.waitForFunction(()=>document.querySelector('#sidebar').offsetWidth===72);
  await admin.locator('#rail-toggle').click();
- assert.ok(await admin.locator('.sidebar-note').isVisible());
+ await admin.waitForFunction(()=>document.querySelector('#sidebar').offsetWidth===264);
  for(const width of [390,320]){
   await admin.setViewportSize({width,height:740});
   await admin.locator('#menu-toggle').click();
@@ -184,7 +234,9 @@ try{
   await admin.locator('#close-menu').click();
  }
  assert.ok(await admin.getByRole('button',{name:'管理用户',exact:true}).isVisible());
+ await admin.getByRole('button',{name:'用户菜单',exact:true}).click();
  assert.ok(await admin.locator('#header-password').isVisible());
+ assert.ok(await admin.locator('#release-version').isVisible());
  assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await admin.locator('#header-password').click();await admin.locator('#password-view').waitFor();
  await admin.locator('#password-back').click();

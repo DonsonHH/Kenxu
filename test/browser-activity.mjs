@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -30,7 +31,7 @@ try{
  await user.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});await user.waitForFunction(()=>document.getAnimations().every(a=>a.playState!=='running'));await user.screenshot({path:'test-output/review-v1.7/account-sources.png',fullPage:true});
  await user.getByRole('button',{name:'刷新数据',exact:true}).click();await user.locator('#account-last-use-location').filter({hasText:'Mountain View'}).waitFor();assert.equal(providerRequests,1);
  await user.getByLabel('外观模式').selectOption('dark');await user.setViewportSize({width:390,height:844});assert.equal(await user.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await user.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});await user.waitForFunction(()=>document.getAnimations().every(a=>a.playState!=='running'));await user.screenshot({path:'test-output/review-v1.7/account-mobile.png',fullPage:true});
- await user.getByRole('button',{name:'退出',exact:true}).click();await user.locator('#login-view').waitFor();assert.equal(await user.locator('#account-last-use-location').innerText(),'');
+ await clickSignOut(user);await user.locator('#login-view').waitFor();assert.equal(await user.locator('#account-last-use-location').innerText(),'');
  await user.setViewportSize({width:1440,height:1000});await login(user,'user','other','activity-other-password');await user.getByRole('link',{name:'个人中心',exact:true}).click();await user.getByText('暂无使用记录',{exact:true}).waitFor();assert.ok(!(await user.locator('#user-view [data-panel=account]').innerText()).includes('8.8.8.8'));assert.equal(await user.locator('#account-last-use-location').innerText(),'');
  const admin=await browser.newPage({viewport:{width:1440,height:1000}});let summaries=0,sourceReads=0,nativeReads=0;
  admin.on('request',r=>{const url=new URL(r.url());if(url.pathname.endsWith('/activity-summary'))summaries++;if(url.pathname.endsWith('/sources'))sourceReads++;if(url.pathname.endsWith('/usage/users/'+id))nativeReads++;});

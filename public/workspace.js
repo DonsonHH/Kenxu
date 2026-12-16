@@ -1,16 +1,50 @@
 import {pointerMotion} from './motion.js';
 import {createBackdrop} from './backdrop.js';
+import {createSurfaceLight} from './surface-light.js';
 
 export function createWorkspace(){
  const byId=id=>document.getElementById(id);
  const rail=byId('sidebar'),toggle=byId('rail-toggle');
  const appearance=document.querySelector('.theme-control'),header=document.querySelector('.header-right');
- const desktop=matchMedia('(min-width:851px)');
+ const desktop=matchMedia('(min-width:1280px)');
  const key='kenxu-rail-compact';
- let signedIn=false,compact=false,animation;
+ let signedIn=false,compact=false,settleTimer;
  try{compact=localStorage.getItem(key)==='1';}catch{}
+ const profile=byId('profile-toggle'),actions=byId('profile-actions');
+ function setProfile(open) {
+  profile.setAttribute('aria-expanded',String(open));
+  actions.hidden=!open;
+ }
+ profile.addEventListener('click',()=>setProfile(actions.hidden));
+ profile.addEventListener('keydown',event=>{
+  if(event.key==='ArrowDown'){
+   event.preventDefault();
+   setProfile(true);
+   actions.querySelector('button:not([hidden])')?.focus();
+  }
+ });
+ const outside=event=>{
+  if(signedIn&&!profile.parentElement.contains(event.target))setProfile(false);
+ };
+ document.addEventListener('pointerdown',outside);
+ document.addEventListener('focusin',outside);
+ document.addEventListener('keydown',event=>{
+  if(signedIn&&event.key==='Escape'&&!actions.hidden){
+   setProfile(false);
+   profile.focus({preventScroll:true});
+  }
+ });
+ actions.addEventListener('click',event=>{
+  if(signedIn&&event.target.closest('button'))setProfile(false);
+ });
+ const drawerTheme=byId('drawer-theme');
+ const themeLabel=()=>{drawerTheme.querySelector('span').textContent=window.portalTheme.resolved==='dark'?'浅色模式':'深色模式';};
+ window.addEventListener('portal-theme-change',themeLabel);
+ themeLabel();
+ drawerTheme.addEventListener('click',()=>window.portalTheme.set(window.portalTheme.resolved==='dark'?'light':'dark'));
  const hint=byId('rail-hint');
  function hideHint(){hint.hidden=true;hint.textContent='';}
+ const setLight=createSurfaceLight(rail);
  const setBackdrop=createBackdrop(byId('sky'),byId('sky-motion'),hideHint);
  function showHint(event){
   if(!signedIn||!compact||!desktop.matches)return;
@@ -36,6 +70,7 @@ export function createWorkspace(){
   const brand=rail.querySelector('.brand');
   brand.setAttribute('aria-label',brand.querySelector('span').textContent);
   const name=small?'展开侧栏':'收起侧栏';
+  toggle.querySelector('span').textContent=small?'展开':'收起';
   toggle.setAttribute('aria-label',name);toggle.setAttribute('aria-expanded',String(!small));
   const destination=docked?byId('rail-appearance'):header;
   if(appearance.parentElement!==destination){
@@ -58,32 +93,36 @@ export function createWorkspace(){
    label.textContent=plan;
    label.parentElement.title=plan?plan+' · 查看我的订阅':'查看我的订阅';
   }
-  byId('header-password').querySelector('.account-glyph').textContent=Array.from(name).slice(0,1).join('').toUpperCase();
-  document.querySelector('.sidebar-note .space-label').textContent=user?.role==='admin'?'私有管理空间':'私人连接空间';
+  profile.querySelector('.account-glyph').textContent=Array.from(name).slice(0,1).join('').toUpperCase();
+  document.querySelector('.profile-note .space-label').textContent=user?.role==='admin'?'私有管理空间':'私人连接空间';
+ }
+ function finishWidthChange(){
+  clearTimeout(settleTimer);
+  document.body.classList.remove('rail-changing');
  }
  toggle.addEventListener('click',()=>{
   compact=!compact;
   try{localStorage.setItem(key,compact?'1':'0');}catch{}
-  animation?.cancel();
-  const old=rail.getBoundingClientRect().right;
-  layout();
-  if(pointerMotion()&&rail.animate){
-   const delta=old-rail.getBoundingClientRect().right;
-   animation=document.querySelector('.heading-stack').animate([
-    {transform:'translateX('+delta+'px)',opacity:.45},{transform:'none',opacity:1}
-   ],{duration:220,easing:'cubic-bezier(.23,1,.32,1)'});
+  if(pointerMotion()){
+   clearTimeout(settleTimer);
+   document.body.classList.add('rail-changing');
+   settleTimer=setTimeout(finishWidthChange,340);
   }
+  layout();
  });
- desktop.addEventListener('change',layout);
- matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',()=>animation?.cancel());
- document.addEventListener('keydown',()=>animation?.cancel());
+ desktop.addEventListener('change',()=>{finishWidthChange();layout();});
+ matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',finishWidthChange);
+ document.addEventListener('keydown',finishWidthChange);
  return {updateName,layout,sync(authenticated,user){
+  profile.hidden=!authenticated;
+  setProfile(!authenticated&&!!user?.mustChange);
   const changed=authenticated!==signedIn;
   signedIn=authenticated;
   if(!changed)return;
-  if(!authenticated){hideHint();animation?.cancel();}
+  if(!authenticated){hideHint();finishWidthChange();}
   updateName(authenticated?user:null);
   layout();
   setBackdrop(authenticated);
+  setLight(authenticated);
  }};
 }

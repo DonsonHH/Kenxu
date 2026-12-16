@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -45,7 +46,7 @@ try{
  await page.getByRole('button',{name:'校验并预览',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#rules-preview-list').textContent.includes('personal.example'));await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});
  await mkdir('test-output',{recursive:true});await page.screenshot({path:'test-output/rules-admin-desktop.png',fullPage:true});
  await page.getByLabel('外观模式').selectOption('dark');await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>!document.body.classList.contains('nav-open'));await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});await page.screenshot({path:'test-output/rules-admin-mobile-dark.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-view').waitFor();assert.equal(await page.locator('#rules-content').inputValue(),'');assert.equal(await page.locator('#rules-preview-list').textContent(),'');
+ await clickSignOut(page);await page.locator('#login-view').waitFor();assert.equal(await page.locator('#rules-content').inputValue(),'');assert.equal(await page.locator('#rules-preview-list').textContent(),'');
  await page.goto(origins[1]);await page.locator('#login-form [name=username]').fill('bob');await page.locator('#login-form [name=password]').fill('bobby-rule-fixture');await page.locator('#login-form [type=submit]').click();await page.locator('#user-view').waitFor();assert.equal(await page.getByRole('link',{name:'规则管理',exact:true}).count(),0);assert.deepEqual(errors,[]);
  console.log('PASS: private global/user rule editor, preview, inheritance, safe save errors, role isolation, 390px dark layout and logout clearing');
 }finally{await browser?.close();for(const server of servers){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}store.close();await rm(directory,{recursive:true,force:true});}

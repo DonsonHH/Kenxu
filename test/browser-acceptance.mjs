@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -53,7 +54,7 @@ try{
  }
  observations.push({guideCycles:12,activeTargetsAfterLeaving:await user.evaluate(()=>window.readerMetrics.reduce((sum,metric)=>sum+metric.targets.size,0))});
  await user.getByRole('link',{name:'使用文档',exact:true}).click();await user.waitForFunction(()=>window.readerMetrics.some(metric=>metric.targets.size===4));
- await user.getByRole('button',{name:'退出',exact:true}).click();await user.locator('#login-view').waitFor();
+ await clickSignOut(user);await user.locator('#login-view').waitFor();
  assert.equal(await user.evaluate(()=>window.readerMetrics.reduce((sum,metric)=>sum+metric.targets.size,0)),0);assert.equal(await user.locator('#subscription').inputValue(),'');
  checks.push('Twelve combined guide/device cycles keep exactly one four-step observer, disconnect on panel exit and clear private UI on logout');
 

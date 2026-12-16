@@ -39,13 +39,23 @@ export function revealPanel(element) {
 }
 
 export function moveSelection(previous, next) {
-  if (!previous || !next || !pointerMotion() || matchMedia('(max-width:850px)').matches) return;
+  if (!previous || !next || !pointerMotion() || matchMedia('(width < 1280px), (forced-colors:active)').matches) return;
   const distance = previous.offsetTop - next.offsetTop;
   if (!distance || !window.KeyframeEffect || !('pseudoElement' in KeyframeEffect.prototype)) return;
+  const height = Math.max(1,next.offsetHeight);
+  const stretch = Math.min(38, Math.abs(distance)*.4, height*.56);
+  const frame=(offset,progress,amount,bounce=0)=>{
+    const dy=stretch*amount;
+    const lead=Math.sign(distance)*(Math.max(0,dy)*.24+bounce);
+    const margin=Math.max(0,dy/2);
+    const travel=Math.min(Math.abs(distance)-margin,Math.max(margin,Math.abs(distance)*(1-progress)-Math.sign(distance)*lead));
+    return {offset,transform:'translateY('+Math.sign(distance)*travel+'px) scale('+(1-.025*amount)+','+(1+dy/height)+')',
+      easing:'cubic-bezier(.29,.52,.37,1)'};
+  };
   play(next, [
-    { transform: 'translateY(' + distance + 'px)', opacity: .45 },
-    { transform: 'translateY(0)', opacity: 1 },
-  ], 220, 0, { pseudoElement: '::before' });
+    frame(0,0,0),frame(.38,.47,1),frame(.67,.93,.42),
+    frame(.81,1,-.17,2),frame(.93,.998,.065,-.6),frame(1,1,0),
+  ],Math.min(490,295+9*Math.sqrt(Math.abs(distance))),0,{pseudoElement:'::before',easing:'linear'});
 }
 
 export function revealView(element, { initial = false } = {}) {

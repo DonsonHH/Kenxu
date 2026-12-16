@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -100,7 +101,7 @@ try{
  assert.equal(await range.locator('button').evaluateAll(buttons=>buttons.flatMap(button=>button.getAnimations()).length),0,'Reduced motion keeps selection feedback instantaneous');
  await user.getByLabel('外观模式').selectOption('dark');await user.screenshot({path:'test-output/microinteractions/dashboard-dark.png',fullPage:true});
  await admin.getByLabel('外观模式').selectOption('dark');await admin.locator('#new-user').hover();await admin.screenshot({path:'test-output/microinteractions/admin-hover-dark.png',fullPage:true});
- await user.getByRole('button',{name:'退出',exact:true}).click();await user.locator('#login-view').waitFor();
+ await clickSignOut(user);await user.locator('#login-view').waitFor();
  assert.equal(await guide.locator('.guide-checks input:checked').count(),0);assert.equal(await user.locator('#subscription').inputValue(),'');
  assert.equal(await range.locator('[data-chart-days="7"]').getAttribute('tabindex'),'0');assert.equal(await range.locator('[data-chart-days="7"]').getAttribute('aria-pressed'),'true');
  checks.push('Reduced-motion choices are instant and logout resets roving selection and clears private delivery state');

@@ -82,7 +82,7 @@ try{
  await user.locator('#menu-toggle').click();await user.locator('#section-nav [data-panel=subscription]').click();
  assert.equal(await user.locator('#sidebar').evaluate(el=>el.inert),true);assert.equal(await user.locator('#page-heading').evaluate(el=>el===document.activeElement),true);
  await user.locator('#menu-toggle').click();assert.equal(await user.locator('#section-nav [data-panel=subscription]').evaluate(el=>el===document.activeElement),true,'Reopened menu focuses the current page');
- await user.locator('#sidebar a.brand').focus();await user.keyboard.press('Shift+Tab');assert.equal(await user.locator('#section-nav [data-panel]').last().evaluate(el=>el===document.activeElement),true);
+ await user.locator('#sidebar a.brand').focus();await user.keyboard.press('Shift+Tab');assert.equal(await user.locator('#close-menu').evaluate(el=>el===document.activeElement),true);
  await user.keyboard.press('Tab');assert.equal(await user.locator('#sidebar a.brand').evaluate(el=>el===document.activeElement),true);
  await user.keyboard.press('Escape');assert.equal(await user.locator('#sidebar').evaluate(el=>el.inert),true);assert.equal(await user.locator('#sidebar').evaluate(el=>el.getAnimations().length),0);
  await user.locator('#menu-toggle').focus();await user.keyboard.press('Enter');

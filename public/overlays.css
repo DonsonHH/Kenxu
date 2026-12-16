@@ -18,7 +18,7 @@
 }
 body[data-input=keyboard] dialog,body[data-input=keyboard] dialog::backdrop{transition:none!important}
 @media(prefers-reduced-motion:reduce){dialog,dialog::backdrop{transition:none!important;transform:none!important}}
-@media(max-width:850px){
+@media(width < 1280px){
  body:not(.nav-open) .sidebar{pointer-events:none}
  .menu-backdrop{opacity:0;pointer-events:none}
  .nav-open .menu-backdrop{opacity:1;pointer-events:auto}

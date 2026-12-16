@@ -1,3 +1,4 @@
+import {clickSignOut} from './profile-actions.mjs';
 import {chromium} from 'playwright';
 import {mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -57,7 +58,7 @@ try{
  }
  const user=await browser.newPage({viewport:{width:1440,height:1000}});await login(user,'user');await user.getByRole('link',{name:'节点状态',exact:true}).click();await groups(user,'#node-list',[['sg',3],['us',3],['other',2]]);assert.ok(!(await user.locator('#node-list').innerText()).includes('China@US'));assert.ok(!(await user.locator('#node-list').innerText()).includes('Backup@JP'));assert.ok(!(await user.locator('#user-latency').getAttribute('aria-label')).includes('🇺🇸'));const ordered=(await user.locator('#user-latency').getAttribute('aria-label')).split('; ').slice(0,6).map(label=>label.split(':')[0]);assert.deepEqual(ordered,['Azure@SG1 [SG]','Azure@SG2 [SG]','Azure@SG3 [SG]','Azure@US1 [US]','Azure@US2 [US]','Aether@US3 [US]'],'The bundled chart must share the primary SG/US ordering, including US3');assert.equal(await user.locator('#node-list .route-card').filter({hasText:'家宽IPv6'}).locator('.route-kind').innerText(),'住宅 IPv6 出口');assert.equal(await user.locator('#node-list .route-card').filter({hasText:'UK@GUSecure2'}).locator('.route-kind').innerText(),'SG2 → Glasgow · TCP');await capture(user,'12-user-nodes');
  await user.getByRole('link',{name:'个人中心',exact:true}).click();await user.locator('#open-password').click();await user.locator('#password-form [name=currentPassword]').fill('unsaved-sensitive-value');await user.getByRole('button',{name:'返回',exact:true}).click();assert.equal(await user.locator('#password-form [name=currentPassword]').inputValue(),'');
- await user.getByRole('button',{name:'退出',exact:true}).click();await user.locator('#login-view').waitFor();assert.equal(await user.locator('#password-form [name=currentPassword]').inputValue(),'');
+ await clickSignOut(user);await user.locator('#login-view').waitFor();assert.equal(await user.locator('#password-form [name=currentPassword]').inputValue(),'');
  assert.equal(store.config(store.getUser(id)),delivered,'UI audits cannot rename nodes or change delivery');assert.deepEqual(errors,[]);
  console.log('PASS: all seven admin panels, canonical usage/source maintenance, labelled account/reset dialogs, rejected import, exact subscription identities, SG/US/other grouping, real flag assets, hidden unmetered backups, 390/1920/3840 layouts and sensitive form clearing');
 }finally{await browser?.close();for(const s of servers){s.closeAllConnections();await new Promise(resolve=>s.close(resolve));}store.close();await rm(dir,{recursive:true,force:true});}
