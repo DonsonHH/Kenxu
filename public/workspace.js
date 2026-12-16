@@ -8,7 +8,7 @@ export function createWorkspace(){
  const appearance=document.querySelector('.theme-control'),header=document.querySelector('.header-right');
  const desktop=matchMedia('(min-width:1280px)');
  const key='kenxu-rail-compact';
- let signedIn=false,compact=false,settleTimer;
+ let signedIn=false,surface,compact=false,settleTimer;
  try{compact=localStorage.getItem(key)==='1';}catch{}
  const profile=byId('profile-toggle'),actions=byId('profile-actions');
  function setProfile(open) {
@@ -44,8 +44,9 @@ export function createWorkspace(){
  drawerTheme.addEventListener('click',()=>window.portalTheme.set(window.portalTheme.resolved==='dark'?'light':'dark'));
  const hint=byId('rail-hint');
  function hideHint(){hint.hidden=true;hint.textContent='';}
- const setLight=createSurfaceLight(rail);
- const setBackdrop=createBackdrop(byId('sky'),byId('sky-motion'),hideHint);
+ const motionButton=byId('sky-motion');
+ const clearLights=createSurfaceLight(rail);
+ const resetBackdrop=createBackdrop(byId('sky'),motionButton,hideHint);
  function showHint(event){
   if(!signedIn||!compact||!desktop.matches)return;
   const item=event.target.closest('a.nav-button,#rail-toggle,#theme-choice,#sky-motion');
@@ -83,6 +84,11 @@ export function createWorkspace(){
     });
    }
   }
+  const motionHost=signedIn?brand.parentElement:header;
+  if(motionButton.parentElement!==motionHost){
+   if(signedIn)motionHost.append(motionButton);
+   else motionHost.prepend(motionButton);
+  }
   appearance.removeAttribute('title');
  }
  function updateName(user){
@@ -116,13 +122,15 @@ export function createWorkspace(){
  return {updateName,layout,sync(authenticated,user){
   profile.hidden=!authenticated;
   setProfile(!authenticated&&!!user?.mustChange);
-  const changed=authenticated!==signedIn;
+  const next=authenticated?'workspace':user?.mustChange?'first-password':'login';
+  if(next===surface)return;
+  surface=next;
   signedIn=authenticated;
-  if(!changed)return;
   if(!authenticated){hideHint();finishWidthChange();}
   updateName(authenticated?user:null);
   layout();
-  setBackdrop(authenticated);
-  setLight(authenticated);
+  // Only decorative state survives sign-out. Never retain a previous pointer or ripple.
+  clearLights();
+  resetBackdrop();
  }};
 }

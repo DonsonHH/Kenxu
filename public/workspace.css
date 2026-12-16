@@ -372,6 +372,19 @@ body.guest { background: var(--surface); min-height: 100svh; }
   gap:12px;
   box-shadow:0 6px 16px -6px #1647bc54;
 }
+/* Cover the browser's rectangular autofill paint inside the rounded fields.
+   Keep the focus ring on the surrounding control, including password reveal. */
+@media (forced-colors:none) {
+  #login-form input:is(:autofill,:-webkit-autofill) {
+    box-shadow:inset 0 0 0 100px var(--surface);
+    -webkit-text-fill-color:var(--ink);
+    caret-color:var(--ink);
+  }
+  #login-form .login-input:has(input:autofill):focus-within {
+    border-radius:13px;
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent);
+  }
+}
 #login-form .primary .icon { width:19px; height:19px; }
 #login-form .form-feedback { margin:0; }
 .login-card .fine { margin:24px 0 0; font-size:13px; text-align:center; color:var(--muted); }
@@ -941,7 +954,8 @@ body[data-input=keyboard] :is(.nav-button,button,.button,.icon,input,select,.log
   .guest .intro { height:clamp(212px,31svh,285px); }
   .guest .topbar { padding:27px 31px 0; }
   .guest .intro { padding:22px; }
-  .guest .guest-brand { gap:7px; font-size:22px; }
+  .guest .guest-brand { gap:7px; font-size:22px; max-width:none; min-width:0; }
+  .admin-shell.guest .guest-brand {font-size:clamp(16px,5vw,22px);}
   .guest .brand-symbol { width:23px; height:23px; }
   .guest .theme-control { width:35px; height:35px; }
   .guest .theme-control select { position:absolute; inset:0; opacity:0; padding:0; width:100%; min-height:34px; }
@@ -1006,7 +1020,7 @@ body[data-input=keyboard] :is(.nav-button,button,.button,.icon,input,select,.log
   dialog { padding:20px; }
 }
 @media (max-width:375px) {
-  .guest .topbar { padding:25px 26px 0; }
+  .guest .topbar { padding:25px 24px 0; gap:8px; }
   .guest .login-card { width:calc(100% - 16px); }
   .guest .intro { padding:18px; }
   .guest .intro-caption p { font-size:12px; }

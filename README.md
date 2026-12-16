@@ -4,11 +4,13 @@
 
 管理员集中维护线路、分配账号与权限；用户登录后领取自己的配置，查看用量和连接状态。Kenxu 使用 Node.js 与 SQLite，当前部署运行在 Jetson 上，通过 Cloudflare Tunnel 提供 HTTPS 访问，管理后台经私有 SSH 转发访问。
 
-**v1.14.0** · [本版变更与验证](docs/review-portal-v1.14.0.md) · [使用指南](docs/user-guide.md) · [部署与维护](docs/operations.md) · [交互契约](CONTEXT.md#交互组件契约2026-10-23) · [问题反馈](https://github.com/DonsonHH/Kenxu/issues)
+**v1.14.1** · [本版变更与验证](docs/review-portal-v1.14.1.md) · [使用指南](docs/user-guide.md) · [部署与维护](docs/operations.md) · [交互契约](CONTEXT.md#交互组件契约2026-10-23) · [问题反馈](https://github.com/DonsonHH/Kenxu/issues)
 
 ## 界面预览
 
-登录后，移动鼠标可以看到点阵让开、连线和回弹。点击空白处会出现扩散波纹。点侧栏顶部 Kenxu 标志旁的按钮可暂停背景。点击右上角头像可查看版本、修改密码或退出登录。手机端点左上角打开导航。
+[登录页](docs/images/v1.14.1-login.png)和工作台共用动态点阵。移动鼠标，附近的点会让开、连线和回弹。点击空白处可看到扩散波纹。[手机端](docs/images/v1.14.1-login-mobile.png)支持轻点，滑动时不触发波纹。
+
+登录前可在右上角暂停背景，登录后可在侧栏顶部继续控制。浏览器会记住选择。点击右上角头像可查看版本、修改密码或退出登录。手机端点左上角打开导航。
 
 | 用户工作台 | 私有管理后台 |
 | --- | --- |

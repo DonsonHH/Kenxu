@@ -88,22 +88,24 @@ export function createSurfaceLight(rail) {
  const forced=matchMedia('(forced-colors:active)');
  const light=decoration('control-light'),pulses=new Set();
  document.body.append(light);
- let frame=0,active=false,under=null,pressed=null,x=0,y=0;
- const enabled=()=>active&&!document.hidden&&!reduced.matches&&!forced.matches;
+ let frame=0,under=null,pressed=null,x=0,y=0;
+ const enabled=()=>!document.hidden&&!reduced.matches&&!forced.matches;
  function hit(e) {
   if(!enabled()||!(e.target instanceof Element))return null;
   const item=e.target.closest(control);
   if(!item||item.closest('[inert],:disabled,[aria-disabled=true],[hidden]'))return null;
   if(!item.closest('.topbar,.sidebar,main')||item.closest('dialog'))return null;
+  if(item.matches('input'))return item.closest('.password-input,.login-input')||item;
   return item.closest('.theme-control')||item;
  }
  function place(layer,el,px,py) {
   const box=el.getBoundingClientRect();
   if(!box.width||!box.height)return false;
+  const radius=getComputedStyle(el).borderRadius;
   const style=layer.style;
   style.left=box.left+'px';style.top=box.top+'px';
   style.width=box.width+'px';style.height=box.height+'px';
-  style.borderRadius=getComputedStyle(el).borderRadius;
+  style.borderRadius=radius;
   style.setProperty('--light-x',clamp(px-box.left,box.width)+'px');
   style.setProperty('--light-y',clamp(py-box.top,box.height)+'px');
   layer.hidden=false;
@@ -128,7 +130,7 @@ export function createSurfaceLight(rail) {
   if(!frame)frame=requestAnimationFrame(paint);
  }
  function follow(e) {
-  if(!active||!e.isPrimary)return;
+  if(!e.isPrimary)return;
   if(e.pointerType==='touch'){if(!pressed)hide();return;}
   const el=hit(e);
   if(el&&nav.contains(el)&&e.pointerType==='mouse'&&el!==pressed) {
@@ -180,5 +182,5 @@ export function createSurfaceLight(rail) {
  document.addEventListener('scroll',e=>{if(e.target!==nav)clear();},true);
  for(const type of ['resize','pagehide','blur'])window.addEventListener(type,clear);
  for(const setting of [reduced,forced])setting.addEventListener('change',clear);
- return signedIn=>{active=signedIn;clear();};
+ return clear;
 }

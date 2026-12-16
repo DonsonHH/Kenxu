@@ -2,7 +2,7 @@
 // spring so the field settles behind the cursor instead of snapping back.
 const circle = 2 * Math.PI;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
-const interactive = 'a,button,input,textarea,select,label,form,summary,[contenteditable],dialog,[aria-modal=true],[role=menu],[role=button],[role=link],[role=textbox],[role=combobox],[role=tab],[role=switch],[inert]';
+const interactive = '#login-view .intro,a,button,input,textarea,select,label,form,summary,[contenteditable],dialog,[aria-modal=true],[role=menu],[role=button],[role=link],[role=textbox],[role=combobox],[role=tab],[role=switch],[inert]';
 
 function grid(width, height, dark) {
  const groups = Array.from({length:12}, (_,i) => {
@@ -182,10 +182,10 @@ export function createBackdrop(canvas,button,hideHint) {
  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
  const key='kenxu-sky-paused';
  const mouse={x:0,y:0,active:false};
- let paused=false,signedIn=false,away=false,scene=null,ctx=null;
+ let paused=false,ready=false,away=false,scene=null,ctx=null;
  let raf=0,wake=0,resize=0,last=null,elapsed=0,wave=null,touch=null;
  try{paused=localStorage.getItem(key)==='1';}catch{}
- const moving=()=>signedIn&&!document.hidden&&!away&&!contrast.matches&&!reduced.matches&&!paused;
+ const moving=()=>ready&&!!ctx&&!document.hidden&&!away&&!contrast.matches&&!reduced.matches&&!paused;
  function stop() {
   clearTimeout(wake);cancelAnimationFrame(raf);
   wake=raf=0;last=null;
@@ -208,25 +208,28 @@ export function createBackdrop(canvas,button,hideHint) {
  }
  function sync() {
   stop();
-  const visible=signedIn&&!contrast.matches;
+  const visible=ready&&!contrast.matches;
   canvas.hidden=!visible;
-  const hideControl=!visible||reduced.matches;
-  if(hideControl&&signedIn&&document.activeElement===button) {
-   button.closest('.sidebar-brand').querySelector('.brand').focus({preventScroll:true});
+  if(visible&&!ctx) {
+   // Some privacy modes block 2D contexts. Leave the CSS gradient and sign-in usable.
+   try{ctx=canvas.getContext('2d');}catch{ctx=null;}
+  }
+  const hideControl=!visible||!ctx||reduced.matches;
+  if(hideControl&&document.activeElement===button) {
+   const fallback=button.closest('.sidebar-brand')?.querySelector('.brand')||document.getElementById('theme-choice');
+   fallback?.focus({preventScroll:true});
   }
   if(hideControl||button.dataset.paused!==String(paused))hideHint();
   button.hidden=hideControl;
   button.title=paused?'播放动态背景':'暂停动态背景';
   button.setAttribute('aria-label',button.title);
   button.dataset.paused=String(paused);
-  if(!visible) {
+  if(!visible||!ctx) {
    clearTimeout(resize);scene=null;
    canvas.width=canvas.height=1;
    return;
   }
   if(away||document.hidden)return;
-  ctx??=canvas.getContext('2d');
-  if(!ctx){button.hidden=true;hideHint();return;}
   scene=field(canvas,ctx);
   if(moving())request();
   else scene?.render(reduced.matches?0:elapsed,0,mouse,null,true);
@@ -243,12 +246,12 @@ export function createBackdrop(canvas,button,hideHint) {
  document.addEventListener('visibilitychange',()=>document.hidden?freeze():sync());
  window.addEventListener('pagehide',()=>{away=true;freeze();});
  window.addEventListener('pageshow',()=>{if(away){away=false;sync();}});
- window.addEventListener('portal-theme-change',()=>{if(signedIn)sync();});
+ window.addEventListener('portal-theme-change',()=>{if(ready)sync();});
  contrast.addEventListener('change',sync);
  reduced.addEventListener('change',sync);
  window.addEventListener('resize',()=>{
   clearTimeout(resize);
-  if(signedIn)resize=setTimeout(sync,120);
+  if(ready)resize=setTimeout(sync,120);
  });
  const blocked=e=>!(e.target instanceof Element)||!!e.target.closest(interactive);
  function release() {
@@ -283,8 +286,5 @@ export function createBackdrop(canvas,button,hideHint) {
  document.documentElement.addEventListener('pointerleave',release);
  document.addEventListener('keydown',release);
  window.addEventListener('blur',()=>{touch=null;release();});
- return active=>{
-  if(active===signedIn)return;
-  signedIn=active;sync();
- };
+ return ()=>{ready=true;sync();};
 }

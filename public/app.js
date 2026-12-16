@@ -442,7 +442,14 @@ function handleForm(selector,work,errorTarget='#status'){
  if(!status){status=node('p',undefined,'form-feedback');status.dataset.formFeedback='';status.id=form.id+'-feedback';status.setAttribute('role','alert');status.hidden=true;form.append(status);}
  forms.set(form,bindForm(form,{work,getIdentity:()=>me,pendingLabel,onError:(message,failure)=>{status.textContent=message;if(status.id!=='status'){status.hidden=!message;for(const input of form.querySelectorAll('input:not([type=hidden]),select,textarea')){const ids=(input.getAttribute('aria-describedby')||'').split(' ').filter(id=>id&&id!==status.id);if(message)ids.push(status.id);if(ids.length)input.setAttribute('aria-describedby',ids.join(' '));else input.removeAttribute('aria-describedby');}}if(failure&&status.id==='status'&&!form.closest('dialog[open]'))error(message);}}));
 }
-handleForm('#login-form',async f=>{await api('/api/login',{method:'POST',body:{username:f.elements.username.value,password:f.elements.password.value}});f.reset();await load();});
+handleForm('#login-form',async f=>{
+ await api('/api/login',{method:'POST',body:{username:f.elements.username.value,password:f.elements.password.value}});
+ // A quick account switch must not carry sign-out feedback into the new session.
+ window.portalToast?.dismiss();
+ $('#status').textContent='';
+ f.reset();
+ await load();
+});
 handleForm('#password-form',async f=>{if(f.elements.password.value!==f.elements.confirm.value)throw Error('两次新密码不一致');await api('/api/password',{method:'POST',body:{currentPassword:f.elements.currentPassword.value,password:f.elements.password.value}});f.reset();dropSession();tell('密码已更新，请重新登录。');});
 handleForm('#user-form',async(f,{current,sameIdentity})=>{
  const body=adminUI.profileBody(f),id=f.elements.id.value;

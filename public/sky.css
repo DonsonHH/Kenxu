@@ -1,5 +1,75 @@
-/* The workspace is separate from both entry screens. All three surfaces
-   share a frame, so a collapsed rail never needs a second set of offsets. */
+/* A single fixed canvas stays behind the sign-in and workspace surfaces. */
+body.guest {
+  isolation:isolate;
+  --entry-veil:249 244 234;
+  --muted:#495262;
+  --rail-muted:var(--muted);
+  --rail-active:var(--accent);
+}
+[data-theme=dark] body.guest {
+  --entry-veil:17 28 40;
+  --muted:#bbc9d9;
+}
+.guest .login-card {
+  position:relative;
+  isolation:isolate;
+}
+/* Soften the dots behind the form without obscuring the moving field at its edges. */
+.guest .login-card::before {
+  content:"";
+  position:absolute;
+  inset:-64px -17%;
+  pointer-events:none;
+  z-index:-1;
+  background:rgb(var(--entry-veil)/.87);
+  mask-image:linear-gradient(to right,transparent,#000 17% 82%,transparent),
+             linear-gradient(transparent,#000 17% 83%,transparent);
+  mask-composite:intersect;
+}
+
+.guest .header-right {gap:10px;}
+.guest .header-right #sky-motion {
+  margin:0;
+  width:38px;height:38px;
+  border:1px solid var(--line);
+  color:var(--muted);background:var(--surface);
+}
+.guest .header-right #sky-motion:hover {color:var(--accent);border-color:var(--border-strong);}
+.guest footer .responsibility-note {
+  color:var(--muted);
+  text-shadow:0 0 4px rgb(var(--entry-veil)),0 0 8px rgb(var(--entry-veil));
+}
+@media(max-width:850px) {
+  .guest .login-card::before {
+    inset:-26px max(-50px,calc((100% - 100vw) / 2 + 2px)) -22px;
+    mask-image:linear-gradient(to right,transparent,#000 12% 88%,transparent),
+               linear-gradient(transparent,#000 12% 88%,transparent);
+  }
+  .guest .topbar {gap:8px;}
+  .guest .header-right {gap:7px;}
+  .guest .header-right .theme-control {margin:0;}
+  .guest .profile-tools:has(#profile-actions[hidden]) {display:none;}
+  .guest:has(#login-view:not([hidden])) #sky-motion {
+    background:#1523414d;color:white;border-color:#ffffff52;
+    outline-color:white;
+  }
+  .guest:has(#login-view[hidden]) .guest-brand {min-width:0;font-size:clamp(15px,3.6vw,22px);}
+}
+@media(max-width:580px) {
+  .guest .header-right #sky-motion {width:35px;min-width:35px;height:35px;}
+  .guest .topbar .guest-brand {min-width:0;}
+  .user-shell.guest:has(#login-view:not([hidden])) .intro::before {
+    background:linear-gradient(180deg,#05132b70,transparent 35%,transparent 48%,#041327ab);
+  }
+  .guest:has(#login-view[hidden]) .topbar {padding:16px 12px;gap:5px;}
+  .guest .header-right:has(#logout:not([hidden])) {gap:4px;}
+  .guest .header-right #logout {padding-inline:6px;min-width:0;width:auto;}
+}
+@media(forced-colors:active) {
+  .guest .login-card::before {display:none;}
+  .guest footer .responsibility-note {text-shadow:none;}
+}
+
 body:not(.guest) {
   --sky-cyan:#147a94;
   --sky-lilac:#7650c2;
@@ -890,11 +960,11 @@ body:not(.guest) #profile-actions {
   body:not(.guest) .sidebar .brand {font-size:16px;gap:8px;}
   body:not(.guest) .sidebar .brand-symbol {width:32px;height:32px;}
   #sky-motion {width:36px;min-width:36px;height:36px;padding:6px;}
-  .topbar .theme-control {width:36px;height:36px;position:relative;border:0;background:transparent;}
-  .topbar .theme-control select {position:absolute;inset:0;opacity:0;min-height:36px;width:100%;}
-  .topbar .theme-control .icon:first-child {position:absolute;left:9px;width:18px;height:18px;}
-  .topbar .theme-control .icon:last-child {display:none;}
-  .topbar .theme-control:focus-within {outline:2px solid var(--accent);}
+  body:not(.guest) .topbar .theme-control {width:36px;height:36px;position:relative;border:0;background:transparent;}
+  body:not(.guest) .topbar .theme-control select {position:absolute;inset:0;opacity:0;min-height:36px;width:100%;}
+  body:not(.guest) .topbar .theme-control .icon:first-child {position:absolute;left:9px;width:18px;height:18px;}
+  body:not(.guest) .topbar .theme-control .icon:last-child {display:none;}
+  body:not(.guest) .topbar .theme-control:focus-within {outline:2px solid var(--accent);}
   .topbar .header-right {gap:8px;}
   body:not(.guest) .page-location {gap:8px;}
   body:not(.guest) .rail-tools {padding:12px;}

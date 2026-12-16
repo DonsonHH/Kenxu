@@ -14,7 +14,6 @@ body.guest>footer{width:100%;margin-block:0}
  .guest .login-layout{padding-block:12px}
  .guest .intro h1{font-size:46px;margin-block:16px}
  .guest .intro .login-points{margin-block:20px}
- .guest.user-shell #login-scene{height:140px;margin-block:12px}
 }
 a.nav-button{text-decoration:none;touch-action:manipulation}
 .device-switch[role=tablist],.usage-tabs[role=tablist]{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;scroll-padding:4px}

@@ -188,8 +188,10 @@ try{
  await user.waitForFunction(()=>!document.querySelector('#login-view').hidden,undefined,{timeout:2000});
  assert.equal(await user.locator('#subscription').inputValue(),'');assert.equal(await user.locator('#account-last-use-ip').innerText(),'');assert.equal(await user.locator('#account-last-use-location').innerText(),'');
  assert.equal(await user.locator('.topbar #theme-choice').count(),1,'Sign-out returns the existing appearance control to the login header');
- assert.equal(await user.locator('#sky').isVisible(),false);
- assert.deepEqual(await sky.evaluate(c=>[c.width,c.height]),[1,1]);
+ assert.equal(await sky.count(),1);
+ assert.equal(await sky.isVisible(),true);
+ assert.equal(await user.locator('.topbar #sky-motion').count(),1,'On expiry the same pause button returns to the login header');
+ assert.ok(await sky.evaluate(c=>c.width>320&&c.height>320));
  assert.equal(await user.locator('.account-glyph').textContent(),'');
  assert.equal(await user.locator('#usage-week').textContent(),'—');
  assert.equal(await user.locator('#header-plan').textContent(),'');
@@ -201,7 +203,8 @@ try{
  let releaseOld,observedOld,capturedOld=false;const oldGate=new Promise(resolve=>releaseOld=resolve),oldRejected=new Promise(resolve=>observedOld=resolve);
  await user.route('**/api/account/last-use',async route=>{if(capturedOld)return route.continue();capturedOld=true;const response=await route.fetch();assert.equal(response.status(),401);observedOld();await oldGate;await route.fulfill({response});});
  store.db.prepare('DELETE FROM sessions WHERE user_id=?').run(alice);await user.getByRole('link',{name:'个人中心',exact:true}).click();await oldRejected;
- await clickSignOut(user);await user.locator('#login-view').waitFor();await signIn(user,'bobby','lifecycle-bobby-password');
+ await clickSignOut(user);await user.locator('#login-view').waitFor();
+ await signIn(user,'bobby','lifecycle-bobby-password');
  const oldResponse=user.waitForResponse(r=>new URL(r.url()).pathname==='/api/account/last-use'&&r.status()===401);releaseOld();await oldResponse;
  await user.waitForFunction(()=>document.querySelector('#logout').disabled===false);assert.ok(await user.locator('#user-view').isVisible());assert.equal(await user.locator('#identity').innerText(),'bobby','An old 401 must not evict the replacement account');await user.unroute('**/api/account/last-use');
  await user.close();
@@ -212,6 +215,11 @@ try{
  await empty.locator('#user-route-share[data-rendered=true]').waitFor({state:'attached'});
  for(const id of ['range-up','range-down','range-average','plan-used','usage-week','usage-week-note'])assert.equal(await empty.locator('#'+id).textContent(),'—');
  assert.equal(await empty.locator('#user-route-share + .ring-center strong').textContent(),'—');
+ await clickSignOut(empty);
+ const signedOut=empty.locator('[data-sonner-toast]').filter({hasText:'已退出登录'});
+ await signedOut.waitFor();
+ await signIn(empty,'bobby','lifecycle-bobby-password');
+ await signedOut.waitFor({state:'hidden',timeout:1500});
  await empty.close();
  const admin=await login('admin','owner','lifecycle-owner-password');
  assert.equal(await admin.locator('#admin-month-total').textContent(),'10.00 KB');
