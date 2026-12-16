@@ -66,8 +66,8 @@ try{
  await fallback.waitForFunction(()=>document.getAnimations().every(animation=>animation.playState!=='running'));let idleUsageReads=0;fallback.on('request',request=>{if(new URL(request.url()).pathname==='/api/usage')idleUsageReads++;});
  await fallback.clock.install();await fallback.clock.fastForward(15000);
  assert.equal(idleUsageReads,0,'Idle feedback must not add a new polling loop below the existing one-minute interval');
- assert.equal(await fallback.evaluate(()=>document.getAnimations().filter(animation=>animation.playState==='running').length),0,'Settled feedback must not leave a continuous decorative animation');
- await fallback.clock.resume();checks.push('Settled feedback has no running animation and adds no usage polling during a 15-second idle window');
+ assert.equal(await fallback.evaluate(()=>document.getAnimations().filter(animation=>animation.playState==='running').length),0,'UI transitions must settle independently of the canvas background');
+ await fallback.clock.resume();checks.push('UI transitions settle without additional usage polling during a 15-second idle window');
 
  assert.deepEqual(errors,[]);await writeFile('test-output/acceptance/results.json',JSON.stringify({passed:true,checks,observations,at:new Date().toISOString()},null,2));console.log('PASS: '+checks.join('; '));
 }catch(error){await writeFile('test-output/acceptance/results.json',JSON.stringify({passed:false,checks,observations,error:error.message,at:new Date().toISOString()},null,2));throw error;}

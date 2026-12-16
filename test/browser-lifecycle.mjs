@@ -38,6 +38,34 @@ try{
  assert.equal(await user.locator('#page-heading').textContent(),'我的订阅');
  await user.locator('.nav-button[data-panel="dashboard"]').click();
  const rail=user.locator('#sidebar'),toggle=user.locator('#rail-toggle');
+ const sky=user.locator('#sky'),pause=user.locator('#sky-motion');
+ const sample=async()=>sky.evaluate(c=>{
+  const copy=document.createElement('canvas');copy.width=112;copy.height=72;
+  copy.getContext('2d').drawImage(c,0,0,112,72);
+  return copy.toDataURL();
+ });
+ await user.waitForFunction(()=>document.querySelector('#sky').width>320);
+ const firstSky=await sample();
+ await user.waitForTimeout(400);
+ assert.notEqual((await sample())===firstSky,true,'The background must move without pointer input');
+ await pause.click();
+ assert.equal(await pause.getAttribute('aria-label'),'播放动态背景');
+ const still=await sample();
+ await user.waitForTimeout(300);
+ assert.equal((await sample())===still,true,'The pause control freezes visible motion');
+ await user.reload();
+ await pause.waitFor({state:'visible'});
+ assert.equal(await pause.getAttribute('aria-label'),'播放动态背景','Pause persists after reload');
+ await pause.click();
+ await pause.focus();
+ await user.emulateMedia({reducedMotion:'reduce'});
+ await user.waitForFunction(()=>document.querySelector('#sky-motion').hidden);
+ assert.ok(await rail.locator('.brand').evaluate(el=>el===document.activeElement),'Restore keyboard focus when the control disappears');
+ const reducedSky=await sample();
+ await user.waitForTimeout(330);
+ assert.ok((await sample())===reducedSky,'Reduced motion displays a static frame');
+ await user.emulateMedia({reducedMotion:'no-preference'});
+ await pause.waitFor({state:'visible'});
  assert.equal(await rail.locator('#theme-choice').count(),1);
  const fullWidth=await rail.evaluate(el=>el.offsetWidth);
  const trend=user.locator('#user-trend');
@@ -111,6 +139,7 @@ try{
  assert.equal(await user.locator('#subscription').inputValue(),'');assert.equal(await user.locator('#account-last-use-ip').innerText(),'');assert.equal(await user.locator('#account-last-use-location').innerText(),'');
  assert.equal(await user.locator('.topbar #theme-choice').count(),1,'Sign-out returns the existing appearance control to the login header');
  assert.equal(await user.locator('#sky').isVisible(),false);
+ assert.deepEqual(await sky.evaluate(c=>[c.width,c.height]),[1,1]);
  assert.equal(await user.locator('.account-glyph').textContent(),'');
  assert.equal(await user.locator('#usage-week').textContent(),'—');
  assert.equal(await user.locator('#header-plan').textContent(),'');
@@ -146,7 +175,14 @@ try{
  assert.equal(await admin.locator('.sidebar-note').isVisible(),false);
  await admin.locator('#rail-toggle').click();
  assert.ok(await admin.locator('.sidebar-note').isVisible());
- await admin.setViewportSize({width:320,height:740});
+ for(const width of [390,320]){
+  await admin.setViewportSize({width,height:740});
+  await admin.locator('#menu-toggle').click();
+  await admin.locator('#sidebar').evaluate(async el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
+  assert.ok(await admin.locator('#sidebar .brand>span').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Default admin brand must fit with the background pause control');
+  assert.ok(await admin.locator('#sky-motion').isVisible());
+  await admin.locator('#close-menu').click();
+ }
  assert.ok(await admin.getByRole('button',{name:'管理用户',exact:true}).isVisible());
  assert.ok(await admin.locator('#header-password').isVisible());
  assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
